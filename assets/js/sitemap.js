@@ -20,7 +20,7 @@ window.SITE_MAP = {
         {
           title: "Step by step tutorial", path: "wiki/authoring/tutorial/index.html",
           children: [
-            { title: "1. Set up your game folder", path: "wiki/authoring/tutorial/step-1.html" },
+            { title: "1. Create your project",     path: "wiki/authoring/tutorial/step-1.html" },
             { title: "2. Write your first scene",  path: "wiki/authoring/tutorial/step-2.html" },
             { title: "3. Add sprites and choices", path: "wiki/authoring/tutorial/step-3.html" },
             { title: "4. Build and run",           path: "wiki/authoring/tutorial/step-4.html" }

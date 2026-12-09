@@ -791,3 +791,16 @@ img.hero {
 @media (max-width: 560px) {
   .shot { float: none; width: min(240px, 100%); margin: 18px 0; }
 }
+
+/* a landscape screenshot on its own line, e.g. an IDE dialog */
+.shot-wide { margin: 22px 0 0; max-width: 620px; }
+.shot-wide img { display: block; width: 100%; height: auto; }
+.shot-wide figcaption {
+  margin-top: 8px;
+  font-family: var(--mono);
+  font-size: var(--step-meta);
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+/* long inline paths (e.g. ~/.config/...) may wrap instead of pushing the page sideways on phones */
+.fold-body p code { overflow-wrap: anywhere; }

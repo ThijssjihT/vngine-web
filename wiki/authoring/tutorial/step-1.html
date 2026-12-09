@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>1. Set up your game folder — VNgine</title>
+<title>1. Create your project — VNgine</title>
 <link rel="stylesheet" href="../../../assets/css/site.css">
 <script>window.SITE_BASE = "../../../";</script>
 </head>
@@ -12,8 +12,8 @@
   <aside class="sidebar" data-wiki-tree></aside>
   <main>
     <!-- Page text written by Thijs (both methods). Claude only fixed spelling and wording,
-         added the headings and fold-out sections, and placed the install screenshot. -->
-    <h1>1. Set up your game folder</h1>
+         added the headings and fold-out sections, and placed the screenshots. -->
+    <h1>1. Create your project</h1>
     <p class="lede">VNgine comes with a wizard that creates a template inside the Sailfish IDE. This is
     the easiest way to get started with your visual novel.</p>
 
@@ -30,9 +30,11 @@
         <p>Go to <a href="https://github.com/ThijssjihT/VNgineIDE/releases">the VNgineIDE releases page</a>
         to download the latest version. You only need to download
         <code>vngine-visual-novel-wizard.zip</code>.</p>
-        <p>Extract the zip file, and copy the folder <code>vngine-visual-novel</code> to
-        <code>~/.config/SailfishSDK/qtcreator/templates/wizards/vngine-visual-novel</code>. Most likely, the
-        <code>templates/wizards</code> folders don't exist yet. If so, create them. If the
+        <p>Extract the zip file, and copy the folder <code>vngine-visual-novel</code> into
+        <code>~/.config/SailfishSDK/qtcreator/templates/wizards/</code>. When you're done, the file
+        <code>wizard.json</code> should be at
+        <code>~/.config/SailfishSDK/qtcreator/templates/wizards/vngine-visual-novel/wizard.json</code>.
+        Most likely, the <code>templates/wizards</code> folders don't exist yet. If so, create them. If the
         <code>qtcreator</code> folder does not exist, or if you are not on Linux, you will have to ask your
         friendly local LLM where to find it.</p>
 
@@ -40,6 +42,12 @@
         <p>Start (or restart) the Sailfish IDE. Create a new project, and in the template chooser you should
         see the <code>VNgine Visual Novel</code> option. Select it, and click <strong>Choose…</strong> to start
         the wizard.</p>
+        <figure class="shot-wide">
+          <img src="../../../assets/img/wiki/tutorial/template-chooser.png"
+               alt="The Qt Creator 'New File or Project' dialog with Application selected and VNgine Visual Novel highlighted in the template list, next to its description and the Choose button."
+               width="930" height="607" loading="lazy">
+          <figcaption>If the wizard is installed correctly, VNgine Visual Novel shows up under Application.</figcaption>
+        </figure>
 
         <h3>Project name</h3>
         <p>Fill in the name of your project. For Harbour compliance, you should name it
@@ -93,8 +101,9 @@
         <p>Choose <strong>Finish</strong>.</p>
 
         <h2>Start making your game</h2>
-        <p>Your project is set up. Try to build it for your device or the emulator. Then go to the next
-        step to see how to make a game with VNgine.</p>
+        <p>Your project is set up. Try to build and run it on your device or the emulator. If everything
+        went well, you'll see a title screen, and starting a new game plays a short three-line scene. Then go
+        to the next step to see how to make a game with VNgine.</p>
       </div>
     </details>
 
@@ -117,7 +126,7 @@
         always change it afterwards. Leave or change the version number, but if you choose to change it, make
         sure it contains only numbers, separated with dots.</p>
         <p>The default build system, qmake, is the choice here, as I didn't test other build systems.</p>
-        <p>Select all kits. For Harbour, we need to supply both 64-bit (aarch64) and 32-bit (armv7) packages.
+        <p>Select all kits. For Harbour, we need to supply both 64-bit (aarch64) and 32-bit (armv7hl) packages.
         The i486 kit is needed for the emulator.</p>
         <p>I encourage you to use git as version control, but you are in no way required to. Please remember: if
         you use licensed assets in your game, it is not always legal to push them to GitHub. Please check whether
