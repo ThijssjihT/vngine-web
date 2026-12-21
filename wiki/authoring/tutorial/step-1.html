@@ -12,15 +12,23 @@
   <aside class="sidebar" data-wiki-tree></aside>
   <main>
     <!-- Page text written by Thijs (both methods). Claude only fixed spelling and wording,
-         added the headings and fold-out sections, and placed the screenshots. -->
+         added the headings and method tabs, and placed the screenshots. -->
     <h1>1. Create your project</h1>
     <p class="lede">VNgine comes with a wizard that creates a template inside the Sailfish IDE. This is
     the easiest way to get started with your visual novel.</p>
 
-    <!-- Recommended method: open by default -->
-    <details class="fold" open>
-      <summary>Recommended: use the VNgine wizard</summary>
-      <div class="fold-body">
+    <!-- Two setup methods as tabs (assets/js/tabs.js). The wizard tab is selected on load;
+         without JavaScript both panels simply show, one after the other. -->
+    <div class="tabs" data-tabs>
+      <div class="tab-list" role="tablist" aria-label="Setup method">
+        <button type="button" class="tab" role="tab" id="tab-wizard" aria-controls="method-wizard"
+                aria-selected="true">Use the wizard <span class="tab-tag">recommended</span></button>
+        <button type="button" class="tab" role="tab" id="tab-manual" aria-controls="method-manual"
+                aria-selected="false" tabindex="-1">Set up by hand <span class="tab-tag">old method</span></button>
+      </div>
+
+      <!-- Recommended method -->
+      <section class="tab-panel" id="method-wizard" role="tabpanel" aria-labelledby="tab-wizard">
         <h2>Install the IDE</h2>
         <p>To use the template, you must first have the IDE set up. Go to
         <a href="https://docs.sailfishos.org/Tools/Sailfish_SDK/Installation/">the Sailfish SDK installation guide</a>
@@ -104,13 +112,10 @@
         <p>Your project is set up. Try to build and run it on your device or the emulator. If everything
         went well, you'll see a title screen, and starting a new game plays a short three-line scene. Then go
         to the next step to see how to make a game with VNgine.</p>
-      </div>
-    </details>
+      </section>
 
-    <!-- Old method: still valid, but no longer recommended. Closed by default. -->
-    <details class="fold">
-      <summary>Old method: set up by hand <span class="fold-tag">not recommended</span></summary>
-      <div class="fold-body">
+      <!-- Old method: still valid, but no longer recommended -->
+      <section class="tab-panel" id="method-manual" role="tabpanel" aria-labelledby="tab-manual">
         <h2>Install the IDE</h2>
         <p>This guide assumes you have the Sailfish IDE installed. If not, please go to
         <a href="https://docs.sailfishos.org/Tools/Sailfish_SDK/Installation/">the Sailfish SDK installation guide</a>
@@ -215,8 +220,8 @@ org.forumhandle</code></pre>
         expected, as the engine tries to set up a new game that isn't there yet.</p>
         <p>Your project is now completely set up and ready for your game, and you are ready for the next step
         in the tutorial.</p>
-      </div>
-    </details>
+      </section>
+    </div>
 
     <div class="pager">
       <a href="index.html">← Step by step tutorial</a>
@@ -227,5 +232,6 @@ org.forumhandle</code></pre>
 <script src="../../../assets/js/sitemap.js"></script>
 <script src="../../../assets/js/nav.js"></script>
 <script src="../../../assets/js/cards.js"></script>
+<script src="../../../assets/js/tabs.js"></script>
 </body>
 </html>

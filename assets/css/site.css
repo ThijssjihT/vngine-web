@@ -802,5 +802,28 @@ img.hero {
   line-height: 1.5;
   color: var(--ink-3);
 }
+/* home page: IDE mosaic, two landscape pictures each beside its text box,
+   zigzagging. Same tile rules as the other mosaics. */
+.mosaic.mosaic-ide {
+  margin-top: clamp(10px, 1.4vw, 16px);   /* continues .mosaic-system */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.7fr) minmax(0, 1fr);
+  grid-template-areas:
+    "wiz   wiz    wiz-t"
+    "wrk-t wrk    wrk";
+}
+.mosaic-ide .is-wizard      { grid-area: wiz; }
+.mosaic-ide .is-wizard-text { grid-area: wiz-t; }
+.mosaic-ide .is-work-text   { grid-area: wrk-t; }
+.mosaic-ide .is-work        { grid-area: wrk; }
+.mosaic-ide .tile-text { justify-content: center; }
+.ide-placeholder { aspect-ratio: 880 / 557; }
+@media (max-width: 1000px) {
+  .mosaic.mosaic-ide {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "wiz" "wiz-t" "wrk" "wrk-t";
+  }
+  .mosaic-ide .tile-text { contain: none; }
+}
+
 /* long inline paths (e.g. ~/.config/...) may wrap instead of pushing the page sideways on phones */
 .fold-body p code { overflow-wrap: anywhere; }

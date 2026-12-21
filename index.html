@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VNgine — a visual novel engine for SailfishOS</title>
-<link rel="stylesheet" href="assets/css/site.css?v=3">
+<link rel="stylesheet" href="assets/css/site.css?v=6">
 <script>window.SITE_BASE = "";</script>
 </head>
 <body>
@@ -12,8 +12,10 @@
   <div class="hero">
     <div class="hero-text">
       <h1>VNgine</h1>
-      <p class="lede">A visual novel game engine for SailfishOS. You provide the story scripts,
-      assets and metadata — the engine handles rendering, input, saves, settings and localisation.</p>
+      <p class="lede">VNgine is a visual novel game engine for SailfishOS. All you need is a story
+      and assets. The tools on the website will help you turn your ideas into scripts, and the
+      VNgine project template for the Sailfish IDE will transform it all into a package, ready
+      for distribution.</p>
     </div>
 <figure class="media">
   <img src="assets/img/home-screenshot.png"
@@ -22,8 +24,6 @@
   <figcaption>The engine's title screen, running on a Sailfish device.</figcaption>
 </figure>
   </div>
-
-  <div class="todo"><strong>TODO</strong> — home page copy: elevator pitch, screenshots, download links.</div>
 
   <h2>One engine, many looks</h2>
   <p>The textbox and choices are styled from small JSON files. A style file only names what
@@ -44,7 +44,9 @@
     <div class="tile tile-text is-wc">
       <span class="tile-label">WEDDING PLANS · one style per character</span>
       <p>A base file sets the shape; each character inherits it through <code>base</code> and
-      changes two colours. Emily above, Thijs below; choices work the same way.<br>Margins and other sizes are multiplied by a silica constant, to make sure it looks perfect on every device.<br>In development:
+      changes two colours. Emily above, Thijs below; choices work the same way.</p>
+      <p>Margins and other sizes are multiplied by a silica constant, to make sure it looks perfect on every device.</p>
+      <p>In development:
       not the final release, no HUD yet.</p>
       <pre><code>// textbox_base.json
 {
@@ -159,6 +161,29 @@
     </figure>
   </div>
 
+  <div class="mosaic mosaic-ide">
+    <figure class="tile tile-shot is-wizard">
+      <img src="assets/img/ide-new-project.png"
+           alt="The New File or Project dialog of the Sailfish IDE with VNgine Visual Novel selected"
+           width="880" height="557" loading="lazy">
+    </figure>
+    <div class="tile tile-text is-wizard-text">
+      <h3>A new project from the IDE</h3>
+      <p>VNgine adds its own entry to the Sailfish IDE's New Project wizard. Fill in a title, a
+      tagline and a few details, and you get a project that builds and runs straight away.</p>
+      <p><a href="wiki/authoring/tutorial/step-1.html">Set up the wizard</a></p>
+    </div>
+    <div class="tile tile-text is-work-text">
+      <h3>Then add your story</h3>
+      <p>The engine, the game folders and a starter scene are already in place. Add your scripts and
+      assets, then build your game like any other Sailfish app.</p>
+    </div>
+    <figure class="tile tile-shot is-work">
+      <!-- Replace this div with an <img> once the screenshot is taken. -->
+      <div class="tile-placeholder ide-placeholder">screenshot to come: a game in progress in the IDE</div>
+    </figure>
+  </div>
+
   <h2>Start here</h2>
   <div class="cards">
     <a class="card" href="wiki/authoring/tutorial/index.html">
@@ -180,12 +205,42 @@
   </div>
 
   <h2>Design philosophy</h2>
-  <p><strong>Bundled engine.</strong> Your game is a self-contained application. Players download
-  the game directly from Harbour or another channel — no separate engine install, no library browsing.</p>
-  <p><strong>SailfishOS feel.</strong> Pull-down menus, page stack navigation: your game feels at home.</p>
-  <p><strong>Harbour-first.</strong> VNgine and base games target Harbour compliance.</p>
+  <p><strong>One game, one app.</strong> Players install your game and play. The engine comes inside
+  it, so there is nothing else to install and no library to browse.</p>
+  <p><strong>At home on Sailfish.</strong> A visual novel should behave like the rest of the phone,
+  so VNgine uses the controls and gestures Sailfish users already know.</p>
+  <p><strong>Built with Harbour in mind.</strong> VNgine aims to meet Harbour's rules, so that games
+  can be published there.</p>
+  <p><strong>Open source.</strong> VNgine is free software under the GPLv3, and a copy of it ships
+  inside every game. You may sell a game made with VNgine, and keep your story scripts, art and music closed. The engine, including any changes or code you add to it, stays GPLv3, and your players must be able to get its source code.</p>
 
-  <div class="todo"><strong>TODO</strong> — status / feature matrix (implemented, in development, planned).</div>
+  <h2>Project status</h2>
+  <p>VNgine is <strong>pre-alpha</strong> (0.5). You can try it and build with it, but it is not ready
+  for a released game yet. See the
+  <a href="https://github.com/ThijssjihT/VNgine#known-issues" target="_blank" rel="noopener">known issues</a>.</p>
+
+  <h3>Works today</h3>
+  <table>
+    <tr><th>Story</th><td>Dialogue with typewriter effect, choices with conditions, variables, labels and jumps</td></tr>
+    <tr><th>Visuals</th><td>Backgrounds, positioned sprites, layered and animated sprites, textbox and choice styles</td></tr>
+    <tr><th>Sound</th><td>Music with crossfade, one-shot and looping sound effects</td></tr>
+    <tr><th>Player features</th><td>Title screen, save slots with thumbnails, quick save, settings page with text speed and your game's own options</td></tr>
+    <tr><th>Authoring</th><td>Sailfish IDE project wizard; web editors for the manifest, scene scripts, sprite objects, textbox and choice styles</td></tr>
+  </table>
+
+  <h3>Roadmap to 1.0</h3>
+  <p>There are no dates, and the order may still change.</p>
+  <table class="roadmap">
+    <tr><th>Version</th><th>Focus</th><th>Planned</th></tr>
+    <tr><td>0.5</td><td>Pre-alpha (now)</td><td>Feature freeze, bug fixes only</td></tr>
+    <tr><td>0.6</td><td>Stability</td><td>Long dialogue and long choice lists stay on screen, warnings for typos in style files, design of end cards and the app cover</td></tr>
+    <tr><td>0.7</td><td>Presentation</td><td>Auto-advance (the setting is visible but does nothing yet), <code>wait</code>, background and sprite transitions, end cards</td></tr>
+    <tr><td>0.8</td><td>Localisation</td><td>Translated game text and a working language setting</td></tr>
+    <tr><td>0.9</td><td>Completeness</td><td>HUD for variables, alternative scenes for choices, built-in variables, Continue and Exit menu items, configurable app cover</td></tr>
+    <tr><td>1.0</td><td>Release</td><td>Release candidates, bug fixing, documentation matching the engine</td></tr>
+  </table>
+  <p>Also planned, without a version yet: voice lines, text sounds, speaker colours, text effects and
+  built-in sprite animations.</p>
 </div>
 <script src="assets/js/sitemap.js"></script>
 <script src="assets/js/nav.js"></script>
