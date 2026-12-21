@@ -11,6 +11,7 @@
 <div class="layout">
   <aside class="sidebar" data-wiki-tree></aside>
   <main>
+    <p class="byline">Written by Claude Opus 5.6</p>
     <h1>Variables and conditions</h1>
     <p class="lede">Variables are how your story remembers things. Conditions are how it reacts to
     them: hiding a choice, taking a different branch, or changing what a character says.</p>
@@ -25,12 +26,13 @@
     <code>bool</code>. Today it is documentation only: the engine reads <code>default</code> and
     nothing else, so a mismatch between the two is not checked. Keep them consistent yourself.</p>
     <p>Variables are saved and restored with the save game, so a loaded game continues with the
-    values it had.</p>
+    values it had. A variable you add in an update of your game gets its <code>default</code> when an
+    older save is loaded.</p>
     <p>Declaring is not strictly required: a <code>set</code> on a name that was never declared
     creates it on the spot. That also means a typo in a variable name quietly creates a new
     variable instead of failing, so declare the ones you use. The one exception that is created for
-    you is the variable named by <code>save_display_variable</code> in the manifest, which is
-    shown on the save slots; if you do not declare it, it starts out as <code>"empty"</code>.</p>
+    you is the variable named by <code>save_display_variable</code> in the manifest, which gives a
+    new save its label; if you do not declare it, it starts out as <code>"empty"</code>.</p>
 
     <h2>Changing a variable</h2>
 <pre><code>{ "cmd": "set", "var": "panic", "op": "set", "value": 3 }

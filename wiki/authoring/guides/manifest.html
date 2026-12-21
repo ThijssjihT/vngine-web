@@ -11,6 +11,7 @@
 <div class="layout">
   <aside class="sidebar" data-wiki-tree></aside>
   <main>
+    <p class="byline">Written by Claude Opus 5.6</p>
     <h1>Manifest (game.json)</h1>
     <p class="lede">One file at the root of your game folder. It tells the engine what your game
     is called, where the story starts, what the settings page contains, and which variables exist
@@ -22,11 +23,11 @@
     <table>
       <tr><th>Key</th><th>Type</th><th>Meaning</th></tr>
       <tr><td><code>title</code></td><td>string</td><td>Game title, shown on the title screen.</td></tr>
-      <tr><td><code>version</code></td><td>string</td><td>Your game's version, independent of the engine version.</td></tr>
+      <tr><td><code>version</code></td><td>string</td><td>Your game's version, independent of the engine version. The engine does not read or show it yet.</td></tr>
       <tr><td><code>tagline</code></td><td>string</td><td>One-line description shown under the title.</td></tr>
       <tr><td><code>entry_scene</code></td><td>string</td><td>Scene id the game starts from, e.g. <code>scene_0001</code>. The file must exist as <code>script/&lt;id&gt;.json</code>.</td></tr>
-      <tr><td><code>default_language</code></td><td>string</td><td>Language code used when nothing else is chosen.</td></tr>
-      <tr><td><code>save_display_variable</code></td><td>string</td><td>Name of a variable whose value is used as the label on save slots. If it is not declared under <code>variables</code>, the engine creates it with the value <code>"empty"</code>.</td></tr>
+      <tr><td><code>default_language</code></td><td>string</td><td>Language code to start in. Meant for <a href="localisation.html">localisation</a>; the engine does not read it yet.</td></tr>
+      <tr><td><code>save_display_variable</code></td><td>string</td><td>Name of a variable whose value becomes the label of a new save. The player can rename a save afterwards, and a quick save is always called "Quicksave". If it is not declared under <code>variables</code>, the engine creates it with the value <code>"empty"</code>.</td></tr>
       <tr><td><code>default_styles</code></td><td>object</td><td>Style id per category applied at the start, e.g. <code>{ "textbox": "boring_textbox" }</code>. See <a href="theming.html">Styles</a>.</td></tr>
       <tr><td><code>credits</code></td><td>object</td><td>Named blocks of credit lines. Each value is an array of strings, shown as a block.</td></tr>
     </table>
@@ -42,7 +43,10 @@
 
     <h2>Settings</h2>
     <p>The settings page is built from the manifest — you describe the controls, the engine renders
-    them and stores the values. Settings can be read from the script exactly like variables.</p>
+    them and stores the values. A script can read settings in conditions, in text and with
+    <code>set</code>, but it cannot change them.</p>
+    <p>A Text section comes first on every settings page, whatever the manifest says. It holds the
+    text scroll speed and auto-advance. The auto-advance controls do nothing yet.</p>
 
     <h3>Audio channels</h3>
     <p>The engine has five fixed audio channels. They always exist, whether or not the manifest
@@ -79,10 +83,13 @@
     "text":  { "label": "Language", "options": ["English", "Nederlands"], "default": "English" },
     "voice": { "label": "Voice",    "options": ["English", "Japanese"],   "default": "English" }
 }</code></pre>
+    <p>Each entry becomes a dropdown under Languages. The player's choice is stored, but it does not
+    change any text or audio yet, because localisation is not built. Until then, you may want to leave
+    <code>languages</code> out.</p>
 
     <h3>Toggles, dropdowns, text fields and sliders</h3>
 <pre><code>"toggles": {
-    "arachnofobia": { "label": "Arachnofobia mode", "default": false }
+    "arachnophobia": { "label": "Arachnophobia mode", "default": false }
 },
 "dropdowns": {
     "difficulty": { "label": "Difficulty", "options": ["easy", "normal", "hard"], "default": "normal" }

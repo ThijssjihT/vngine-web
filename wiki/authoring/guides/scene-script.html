@@ -11,6 +11,7 @@
 <div class="layout">
   <aside class="sidebar" data-wiki-tree></aside>
   <main>
+    <p class="byline">Written by Claude Opus 5.6</p>
     <h1>Scene script commands</h1>
     <p class="lede">A scene is a JSON file holding a flat list of commands. The engine runs them
     one after another and only stops where the player has to do something — a line of dialogue to
@@ -114,7 +115,8 @@
     <p>A sprite is 90% of the screen height, and as wide as its first image. <code>position</code>:</p>
     <ul>
       <li><code>left</code> and <code>right</code>: against that side of the screen, at the bottom;</li>
-      <li>anything else, or nothing: centred at the bottom;</li>
+      <li><code>center</code>, or any other word: centred at the bottom. Leaving <code>position</code>
+      out does the same, but logs a warning;</li>
       <li>a percentage pair like <code>"60%,100"</code> to place it by hand. The first number is
       where the sprite's horizontal centre goes, as a percentage of the screen width. The second is
       where its <em>bottom edge</em> goes, as a percentage of the screen height: <code>100</code>
@@ -135,6 +137,8 @@
       <code>scene</code> is silently ignored.</li>
       <li>A jump to a label that does not exist is logged and the script carries on with the next
       command.</li>
+      <li>A jump to a scene that does not exist, or whose file is not valid, logs an error and leaves
+      the game where it is. The next tap carries on with the command after the jump.</li>
       <li>Duplicate labels in one scene are not an error: the last one wins, and the earlier one
       becomes unreachable.</li>
       <li><code>jump_if</code> with a false condition falls through to the next command.
@@ -224,11 +228,13 @@
               the last one, and a single looping track repeats. <code>"transition": "cut"</code>
               switches instantly; anything else fades over <code>fadeTime</code> milliseconds
               (default 800).</td></tr>
-      <tr><td><code>setVolume</code></td><td><code>volume</code>, <code>fadeTime</code></td><td>Fades the current music to a new multiplier.</td></tr>
+      <tr><td><code>setVolume</code></td><td><code>volume</code>, <code>fadeTime</code></td><td>Fades the current music to a new multiplier. No <code>fadeTime</code> changes it at once.</td></tr>
       <tr><td><code>stop</code></td><td><code>fadeTime</code></td><td>Fades out and clears the track list. No <code>fadeTime</code> stops at once.</td></tr>
       <tr><td><code>pause</code>, <code>resume</code></td><td>—</td><td>Pauses and resumes the current track.</td></tr>
     </table>
-    <p>The music state is saved with the game.</p>
+    <p>The track list, the current track and the volume are saved with the game. After loading, the
+    current track starts again from its beginning. Whether the music was paused is not saved, so it
+    plays.</p>
 
     <h3>audio_fx — one-shot effects</h3>
 <pre><code>{ "cmd": "audio_fx", "file": "sfx/boink.mp3" }
@@ -243,8 +249,14 @@
 { "cmd": "audio_loop", "action": "stopAll", "fadeTime": 500 }</code></pre>
     <p>For ambience. <code>id</code> is a name you choose, used to stop that loop later. Up to four
     loops can run at once. Starting an <code>id</code> that is already playing the same file only
-    adjusts its volume. Stopping an unknown <code>id</code> is logged and ignored. All loops and the
-    music are stopped when a new game starts or a save is loaded.</p>
+    adjusts its volume. Stopping an unknown <code>id</code> is logged and ignored.</p>
+    <p>All loops and the music stop when a new game starts, when the story ends and when a save is
+    loaded. Running loops are saved with the game, so loading a save then starts the loops and music
+    that were playing when it was made.</p>
+    <div class="note"><strong>Changing the file of a running loop.</strong> Do not start an
+    <code>id</code> that is still playing with a different <code>file</code>. Because of a bug in the
+    engine, the new loop can then no longer be stopped from the script. Stop the old loop and start
+    the new one under another <code>id</code>.</div>
 
     <h2>Things that surprise people</h2>
     <ul>
