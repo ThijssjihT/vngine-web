@@ -724,48 +724,49 @@ img.hero {
   * { transition: none !important; animation: none !important; }
 }
 
-/* ---------------- fold-out sections (wiki pages) ----------------
-   <details class="fold"> with a <summary> bar and a .fold-body. The
-   arrow is drawn in CSS so it turns when the section opens. */
-.fold {
-  margin: 28px 0 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
+/* ---------------- tabs (wiki pages, built by assets/js/tabs.js) ----------------
+   A row of text tabs on a hairline, styled like the header nav: the selected
+   tab gets the highlight colour and a 2px underline. The panels below are not
+   boxed; they read as ordinary page text. The tab row stays hidden until the
+   script has run, so without JavaScript the panels just show in order. */
+.tabs { margin: 36px 0 0; }
+.tab-list {
+  display: none;
+  gap: clamp(18px, 4vw, 40px);
+  border-bottom: 1px solid var(--line);
 }
-.fold > summary {
+.tabs.is-ready .tab-list { display: flex; }
+.tab {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 18px;
-  cursor: pointer;
-  list-style: none;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0 0 -1px;
+  padding: 10px 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  font: inherit;
+  font-size: 1.15rem;
   font-weight: 600;
-  color: var(--ink);
+  text-align: left;
+  color: var(--ink-2);
+  cursor: pointer;
 }
-.fold > summary::-webkit-details-marker { display: none; }
-.fold > summary::before {
-  content: "";
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-right: 2px solid var(--highlight);
-  border-bottom: 2px solid var(--highlight);
-  transform: rotate(-45deg);
-  transition: transform 0.15s ease;
-}
-.fold[open] > summary::before { transform: rotate(45deg); }
-.fold > summary:hover { color: var(--highlight-up); }
-.fold > summary:focus-visible { outline: 2px solid var(--highlight); outline-offset: 2px; }
-.fold-tag {
-  margin-left: auto;
+.tab:hover { color: var(--highlight-up); }
+.tab[aria-selected="true"] { color: var(--highlight); border-bottom-color: var(--highlight); }
+.tab:focus-visible { outline: 2px solid var(--highlight); outline-offset: 4px; border-radius: 2px; }
+.tab-tag {
   font-family: var(--mono);
   font-size: var(--step-meta);
   font-weight: 400;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--ink-3);
 }
-.fold-body { padding: 0 18px 22px; border-top: 1px solid var(--line); }
-.fold-body > h2:first-child { margin-top: 22px; }
+.tab-panel > h2:first-child { margin-top: 28px; }
+/* long inline paths (e.g. ~/.config/...) may wrap instead of pushing the page sideways on phones */
+.tab-panel p code { overflow-wrap: anywhere; }
 
 /* a portrait screenshot next to the text it illustrates */
 .shot {
@@ -824,6 +825,3 @@ img.hero {
   }
   .mosaic-ide .tile-text { contain: none; }
 }
-
-/* long inline paths (e.g. ~/.config/...) may wrap instead of pushing the page sideways on phones */
-.fold-body p code { overflow-wrap: anywhere; }
