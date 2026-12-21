@@ -10,9 +10,327 @@
 <body>
 <div class="layout">
   <aside class="sidebar" data-wiki-tree></aside>
-  <main>
+  <main class="walkthrough">
+    <p class="byline">Written by Claude Opus 5.6</p>
     <h1>Start-up and the page stack</h1>
-    <div class="todo"><strong>TODO</strong> — this page has not been written yet.</div>
+    <p class="lede">By the time the player sees the title page, the game behind it is already running.
+    This chapter follows the app from launch to that moment.</p>
+
+    <p class="files-line"><strong>Files:</strong> <code>qml/harbour-vngine.qml</code>,
+    <code>components/VNgineApplicationWindow.qml</code>, <code>components/qmldir</code>,
+    <code>components/Constants.js</code>, <code>GameEngine.js</code>, <code>pages/GameScreen.qml</code>,
+    <code>pages/TitlePage.qml</code>, <code>cover/CoverPage.qml</code></p>
+
+    <h2 id="the-entry-point">The entry point</h2>
+    <p>The only C++ in the project is <code>src/harbour-vngine.cpp</code>, and all it does is call
+    <code>SailfishApp::main()</code>. That loads the QML file named after the app, which is two lines
+    long:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/harbour-vngine.qml#L1-L2">qml/harbour-vngine.qml, lines 1–2</a></figcaption>
+<pre><code>import "engine/components" as Components
+Components.VNgineApplicationWindow { }</code></pre>
+</figure>
+    <p>Everything else happens in <code>VNgineApplicationWindow.qml</code>. A new game has the same two
+    lines in its own root file, and the rest comes with the engine folder.</p>
+
+    <h2 id="three-things-that-exist-once">Three things that exist once</h2>
+    <p>Before the boot order makes sense, you need to know how the parts share their data.</p>
+
+    <h3 id="gameengine-js">GameEngine.js</h3>
+    <p>The engine script holds the state of the story:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L1-L19">GameEngine.js, lines 1–19</a></figcaption>
+<pre><code>.pragma library
+
+var manifest        = null;         //variable to store game manifest that contains loading instructions
+var variables       = {};           //object that holds all variables declared in the manifest, for the engine to reference
+var commands        = [];           //list that holds the commands loaded from a scene in sequence,
+                                    //the engine will step through this array to play the loaded scene
+var cmdIndex        = 0;            //the index, or step, we are on in the list of commands
+var labelIndex      = {};           //oject that holds all index numbers of the labels.
+                                    //On a jump command, this is referenced to look up the label
+                                    //and set the cmdIndex to the corresponding number.
+var gamePath            = "";
+var engineDefaultsPath  = "";
+var currentScene        = "";       //store what scene we are curently on, needed for saving / loading
+var gameInProgress      = false;    //we need to know if a game is in progress to toggle continue button functionality
+
+var settingsProvider= null;         //Stores a reference to a function normally out of scope, to make it available
+var activeChoice    = null;         //Stores all options for the choice the player is facing
+
+var defaultStyles   = { textbox: null, choice: null, hud: null }</code></pre>
+</figure>
+    <p>The first line does a lot of work. Normally every QML file that imports a script gets its own
+    copy of it. With <code>.pragma library</code> there is one copy for the whole app, so when
+    <code>GameScreen</code> moves <code>cmdIndex</code> forward, <code>SaveManager</code> sees the same
+    number. One variable in this list plays no part: <code>gameInProgress</code> is set when a game starts,
+    but no code reads it.</p>
+    <p>The price is that a library script is cut off from QML. It cannot see ids, and it cannot import
+    the <code>Settings</code> singleton. Whatever it needs from that side has to be handed to it, which
+    is what these two functions are for:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L21-L27">GameEngine.js, lines 21–27</a></figcaption>
+<pre><code>function setSettingsProvider(fn) {
+    settingsProvider = fn
+}
+
+function setEngineDefaultsPath(path) {
+    engineDefaultsPath = path
+}</code></pre>
+</figure>
+
+    <h3 id="the-singletons">The singletons</h3>
+    <p>Settings, saves and audio also exist once, but these are QML objects. Each file starts with
+    <code>pragma Singleton</code>, and <code>qmldir</code> registers it:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/qmldir#L1-L3">components/qmldir, lines 1–3</a></figcaption>
+<pre><code>singleton Settings          1.0 Settings.qml
+singleton SaveManager       1.0 SaveManager.qml
+singleton AudioController   1.0 AudioController.qml</code></pre>
+</figure>
+    <p>Both halves are needed. Any file that imports the <code>components</code> folder can then write
+    <code>Components.Settings</code> and reach the same object. The other components, such as
+    <code>TextboxLayer</code>, are ordinary types and need no line in <code>qmldir</code>.</p>
+
+    <h3 id="constants-js">Constants.js</h3>
+    <p>Values that more than one file needs, or that you may want to change in one place, are in
+    <code>Constants.js</code>: the version, the database name, the audio channels, the default text
+    settings and the typewriter speeds. The later chapters show each one where it is used.</p>
+
+    <h2 id="boot-order">Boot order</h2>
+    <p>The window does its work in <code>Component.onCompleted</code>. By then
+    <code>initialPage</code> has already put a <code>GameScreen</code> on the page stack.</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/VNgineApplicationWindow.qml#L12-L35">components/VNgineApplicationWindow.qml, lines 12–35</a></figcaption>
+<pre><code>Component.onCompleted: {
+    Engine.loadManifest(Qt.resolvedUrl("../../game"))                     // Load the game manifest into the Engine
+    Engine.setEngineDefaultsPath(Qt.resolvedUrl("../engine_defaults")) // Setting path for engine defaults
+    Components.Settings.initialize()                                // We initialize settings
+    Engine.setSettingsProvider(Components.Settings.get)             // Passing the Settings.get function into a Engine variable. This stuff is complicated!!! Something to do with scope, and the inability to import Settings into the engine, while we need settings from Settings in the engine.
+    Components.SaveManager.initialize()
+
+    var game = pageStack.currentPage    // GameScreen is already pushed to root
+    var preloaded = Components.SaveManager.loadMostRecentSave()
+
+    try {
+        if (preloaded) {
+            game.resumeLoaded()
+        } else {
+            game.beginNew()
+        }
+    } catch(e) {
+        console.warn("Could not start the game: " + e)
+        game.playable = false
+    }
+
+    if (pageStack.currentPage === game) // if loaded game immediately ends, a double TitlePage is pushed. This prevents this.
+        pageStack.push(Qt.resolvedUrl("../pages/TitlePage.qml"), {gameScreen: game, hasPreloadedSave: !!preloaded}, PageStackAction.Immediate)
+}</code></pre>
+</figure>
+    <ol>
+      <li><strong>Manifest.</strong> <code>loadManifest()</code> remembers the game folder in
+      <code>gamePath</code> and reads <code>game.json</code>. Everything after this depends on it.</li>
+      <li><strong>Engine defaults path.</strong> The engine script is told where the default
+      styles are. <a href="style-resolution.html">Styles</a> uses this folder.</li>
+      <li><strong>Settings.</strong> <code>initialize()</code> builds the settings from the manifest and
+      the database. See <a href="settings.html">Settings</a>.</li>
+      <li><strong>Settings provider.</strong> The function <code>Settings.get</code> itself is passed in,
+      without calling it. The engine keeps it and calls it whenever it needs a setting.</li>
+      <li><strong>Saves.</strong> <code>SaveManager</code> opens the database, creates its tables if they
+      are missing, and fetches the most recent save.</li>
+      <li><strong>The game.</strong> With a save, <code>resumeLoaded()</code> picks up where the player
+      left off. Without one, <code>beginNew()</code> starts the entry scene.</li>
+      <li><strong>The title page.</strong> It is pushed on top of the running game.</li>
+    </ol>
+    <p>Only step 6 is inside the <code>try</code>. If a scene file is broken, the title page still
+    appears, with <code>playable</code> set to <code>false</code>. If <code>game.json</code> itself is
+    missing or broken, <code>loadManifest()</code> throws in step 1 and the boot stops there, before any
+    title page.</p>
+
+    <h3 id="how-a-file-is-read">How a file is read</h3>
+    <p>Every JSON file in the engine goes through one function:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L39-L56">GameEngine.js, lines 39–56</a></figcaption>
+<pre><code>function loadJson(url) {   // The start of this project. This is still original AI work. But I understood it well. Look at my comment below. It is funny looking back on my comments from 8 months ago.
+    var xhr = new XMLHttpRequest(); //not commenting on this, look up this and its methods in the mozilla mdn
+    xhr.open("GET", url, false);
+    xhr.send();
+    if (xhr.status !== 200 &amp;&amp; xhr.status !== 0)
+        throw new Error("Failed to load: " + url);
+    try {
+        return JSON.parse(xhr.responseText);
+    } catch(e) {
+        throw new Error("Invalid JSON in " + url + ": " + e.message)
+    }
+}
+
+function loadManifest(path) {
+    gamePath = path;
+    manifest = loadJson(path + "/game.json");
+    return manifest;
+}</code></pre>
+</figure>
+    <p>The third argument of <code>open()</code> is <code>false</code>, which makes the request
+    synchronous. That is why the code above can use the manifest on the very next line, without
+    callbacks. A status of 0 is accepted because a local file has no HTTP status. Callers that can live
+    without the file, such as styles and sprites, catch the error themselves.</p>
+
+    <h2 id="gamescreen-at-the-bottom-of-the-stack">GameScreen at the bottom of the stack</h2>
+    <p>The page stack after launch looks like this:</p>
+    <ol>
+      <li><code>TitlePage</code>, on top and visible</li>
+      <li><code>GameScreen</code>, underneath, with the first line of the story already on it</li>
+    </ol>
+    <p><code>GameScreen</code> never leaves the bottom. The title, settings, load and save pages come and
+    go above it, and the scene, sprites and textbox stay in memory the whole time. It also means there is
+    no code for a "continue" button: swiping back from the title page reveals the game. The title page
+    only has to decide whether that swipe is allowed:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/TitlePage.qml#L28-L30">pages/TitlePage.qml, lines 28–30</a></figcaption>
+<pre><code>property bool   hasPreloadedSave: false
+property Page   gameScreen
+backNavigation: gameScreen !== null &amp;&amp; gameScreen.playable</code></pre>
+</figure>
+    <p>Two consequences are good to know:</p>
+    <ul>
+      <li>The first commands of the entry scene run before the player has touched anything. If the scene
+      starts with music, that music plays while the title page is showing.</li>
+      <li>A scene can also end during boot. In that case <code>GameScreen</code> pushes a title page
+      itself (see <a href="command-loop.html#the-end-of-a-scene">the end of a scene</a>). The check on
+      <code>pageStack.currentPage</code> just before the last <code>push()</code> prevents a second
+      one.</li>
+    </ul>
+
+    <h2 id="starting-from-a-clean-slate">Starting from a clean slate</h2>
+    <p>A new game takes five steps:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L159-L165">pages/GameScreen.qml, lines 159–165</a></figcaption>
+<pre><code>function beginNew() {
+    resetSession()
+    Engine.loadScene(Engine.manifest.entry_scene)
+    Engine.gameInProgress = true
+    playable = true
+    processNext()
+}</code></pre>
+</figure>
+    <p><code>processNext()</code> then runs the scene until it has to wait for the player, which is the
+    subject of <a href="command-loop.html">The command loop</a>. The cleaning up is in
+    <code>resetSession()</code>, which loading a save also uses:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L182-L202">pages/GameScreen.qml, lines 182–202</a></figcaption>
+<pre><code>function resetSession() {
+    playable            = false
+    unsavedProgress     = false
+    spriteLayer.clear()
+    typewriter.setImmediate("")
+    currentBg           = ""
+    speakerName         = ""
+    awaitingChoice      = false
+    Engine.activeChoice = null
+    choiceModel.clear()
+    Engine.initVariables()
+    Engine.loadDefaultStyles()
+    textboxStyle        = Engine.resolveStyle("textbox", Engine.defaultStyles.textbox)
+    choiceStyle         = Engine.resolveStyle("choice", Engine.defaultStyles.choice)
+    hudStyle            = Engine.resolveStyle("hud", Engine.defaultStyles.hud)
+    activeStyleIds      = { textbox: Engine.defaultStyles.textbox,
+                            choice: Engine.defaultStyles.choice,
+                            hud: Engine.defaultStyles.hud }
+    typewriter.speed    = Components.Settings.get("scrollSpeed")
+    Components.AudioController.stopAll(100)
+}</code></pre>
+</figure>
+    <p>It empties the screen, gives every variable its starting value, returns to the game's default
+    styles, sets the typewriter to the speed from the settings and fades out all sound in 100
+    milliseconds. <code>playable</code> goes to <code>false</code> first and only becomes
+    <code>true</code> once the new scene has loaded. If loading fails halfway, the game stays
+    unplayable and the title page will not let the player swipe into it.</p>
+
+    <h2 id="the-title-page">The title page</h2>
+    <p><code>TitlePage.qml</code> is a fixed layout. The texts in it are placeholders that are replaced
+    as soon as the page is created:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/TitlePage.qml#L252-L270">pages/TitlePage.qml, lines 252–270</a></figcaption>
+<pre><code>Component.onCompleted: {
+    title.title = Engine.manifest.title
+    introlabel.text = Engine.manifest.tagline
+
+    //read all credits from the manifest file
+    //append them and display them
+    //first declare variable to store what we read from json
+    var credits = Engine.manifest.credits
+    var sections = []
+    for (var key in credits) {
+        var entry = credits[key]
+        var lines = []
+        for (var j = 0; j &lt; entry.length; j++) {
+            lines.push(entry[j])
+        }
+        sections.push(lines.join("\n")) //join all lines from a single credits key
+    }
+    creditslabel.text = sections.join("\n\n") //join all text from every credits keys
+}</code></pre>
+</figure>
+    <p>The credits in the manifest are an object with a list of lines per key. Each list becomes one
+    block, and the blocks are separated by an empty line. The keys are not shown. The banner does not come
+    from the manifest: the page always loads <code>qml/game/banner.png</code>.</p>
+
+    <h3 id="new-game">New Game</h3>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/TitlePage.qml#L52-L62">pages/TitlePage.qml, lines 52–62</a></figcaption>
+<pre><code>MenuItem {
+    text:       qsTr("New Game")
+    onClicked:  {
+        if (gameScreen.playable &amp;&amp; gameScreen.unsavedProgress) {
+            pageStack.push(Qt.resolvedUrl("UnsavedProgressDialog.qml"), { gameScreen: gameScreen, action: "new" })
+        } else {
+            gameScreen.beginNew()
+            pageStack.pop()
+        }
+    }
+}</code></pre>
+</figure>
+    <p>If the player has moved on since the last save, a dialog asks first (see
+    <a href="save-system.html#unsaved-progress">Unsaved progress</a>). Otherwise the page starts a new
+    game underneath itself and then removes itself with <code>pop()</code>.</p>
+
+    <h3 id="the-gesture-hints">The gesture hints</h3>
+    <p>The first few times the title page opens, it shows a hint for one gesture:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/TitlePage.qml#L227-L246">pages/TitlePage.qml, lines 227–246</a></figcaption>
+<pre><code>function showHint() {
+    if (hint.running === true) return
+    if (!SaveManager.getFlag("hintPulldownShown")) {
+        runHint(qsTr("Pull down for settings"), TouchInteraction.Down, "hintPulldownShown")
+    } else if (hasPreloadedSave) {
+        if (!SaveManager.getFlag("hintContinueShown"))
+            runHint(qsTr("Swipe right to continue"), TouchInteraction.Right, "hintContinueShown")
+    } else {
+        if (!SaveManager.getFlag("hintNewGameShown"))
+            runHint(qsTr("Swipe right to start playing"), TouchInteraction.Right, "hintNewGameShown")
+    }
+}
+
+function runHint(labelText, dir, flagKey) {
+    hintLabel.text  = labelText
+    hint.direction  = dir
+    hint.running    = true
+    hintStopTimer.restart()
+    SaveManager.setFlag(flagKey, true)
+}</code></pre>
+</figure>
+    <p>Each hint has its own flag in the database, so it appears once and one at a time: first the pulley
+    menu, on a later visit the swipe into the game. <code>hasPreloadedSave</code>, set by whoever pushes
+    the page, decides if that swipe is called "continue" or "start playing".</p>
+
+    <h2 id="the-cover">The cover</h2>
+    <p><code>CoverPage.qml</code> is what the player sees on the home screen when the app is minimised.
+    It shows one fixed text and has two empty cover actions. It reads nothing from the game.</p>
+
+    <div class="pager">
+      <a href="index.html">← Code walkthrough</a>
+      <a href="settings.html">Settings →</a>
+    </div>
   </main>
 </div>
 <script src="../../assets/js/sitemap.js"></script>

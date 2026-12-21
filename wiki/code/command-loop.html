@@ -10,9 +10,243 @@
 <body>
 <div class="layout">
   <aside class="sidebar" data-wiki-tree></aside>
-  <main>
+  <main class="walkthrough">
+    <p class="byline">Written by Claude Opus 5.6</p>
     <h1>The command loop</h1>
-    <div class="todo"><strong>TODO</strong> — this page has not been written yet.</div>
+    <p class="lede">A scene is a list of commands. This chapter shows how the engine loads that list, runs
+    it until the player has to do something, and finds its way when the story jumps.</p>
+
+    <p class="files-line"><strong>Files:</strong> <code>GameEngine.js</code>,
+    <code>pages/GameScreen.qml</code></p>
+
+    <p>The work is split in two. <code>GameEngine.js</code> knows where we are in the story.
+    <code>GameScreen.qml</code> takes the next command and carries it out.</p>
+
+    <h2 id="loading-a-scene">Loading a scene</h2>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L68-L81">GameEngine.js, lines 68–81</a></figcaption>
+<pre><code>function loadScene(sceneId) {
+    var data = loadJson(gamePath + "/script/" + sceneId + ".json")
+    if (!data || !Array.isArray(data.commands)) throw new Error("Scene " + sceneId + " has no commands array")
+
+    var labels = {}
+    data.commands.forEach(function(command, index) {
+        if (command.cmd === "label") labels[command.label] = index
+    })
+
+    currentScene    = sceneId
+    commands        = data.commands
+    labelIndex      = labels
+    cmdIndex        = 0
+}</code></pre>
+</figure>
+    <p>While loading, the function walks through all commands once to note the position of every label. A
+    jump can then go straight to the right index, without searching.</p>
+    <p>The four assignments are at the end on purpose. If the file is missing or has no
+    <code>commands</code> list, the function has already thrown an error and the old scene is still intact.
+    If two labels have the same name, the second overwrites the first in <code>labels</code>.</p>
+
+    <h2 id="one-command-at-a-time">One command at a time</h2>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L489-L493">GameEngine.js, lines 489–493</a></figcaption>
+<pre><code>function nextCommand() {
+    if (cmdIndex &gt;= commands.length)    //there should ALWAYS be a next command, or the script is very wrong
+        return null;                    //is this enough for error handling??? I don't know. Get back to this later.
+    return commands[cmdIndex++]         //COOL EASTEREGG IDEA: maybe an optional declaration in the manifest for a custom error scene?
+}</code></pre>
+</figure>
+    <p><code>commands[cmdIndex++]</code> returns the current command and moves the index forward in one
+    go. So while a command is being carried out, <code>cmdIndex</code> already points at the one after it.
+    The <a href="save-system.html">save system</a> has to take that into account.</p>
+
+    <h2 id="processnext">processNext()</h2>
+    <p>This function in <code>GameScreen.qml</code> is the heart of the engine. The comment above it
+    explains the idea:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L220-L236">pages/GameScreen.qml, lines 220–236</a></figcaption>
+<pre><code>/*
+  This is where the game data is processed. It is where the magic happens ;)
+  There is no game loop. It will process a command, and then process the next command,
+  until player interaction is required. Then everyting will stop, and the next command
+  will only be processed after user input.
+*/
+
+function processNext() {
+    var command = Engine.nextCommand()
+
+    if (command === null) {
+        // the scene ended without jump or end. This is an authoring error.
+        // treat as implicit end
+        console.warn("Scene ended without jump or end command")
+        returnToTitle()
+        return
+    }</code></pre>
+</figure>
+    <p>After that comes one large <code>switch</code>, with a case for each command. Here are the first
+    few:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L238-L264">pages/GameScreen.qml, lines 238–264</a></figcaption>
+<pre><code>switch (command.cmd) {
+<span class="cut">⋯ 6 lines left out ⋯</span>
+case "set":
+    Engine.applySet(command.var, command.op, Engine.resolveSetValue(command))
+    processNext()
+    break
+
+case "bg":
+    currentBg = command.image
+    processNext()  //immediately process next command
+    break
+
+case "say":
+    speakerName = Engine.interpolate(command.speaker || "")
+    typewriter.start(Engine.resolveText(command))
+    // stop here. Next command is processed after player input.
+    break
+
+case "jump":
+    applyJump(command)
+    processNext()
+    break</code></pre>
+</figure>
+    <p>Look at how each case ends. <code>set</code>, <code>bg</code> and <code>jump</code> call
+    <code>processNext()</code> again, so the next command follows immediately. <code>say</code> does not.
+    It starts the text and returns, and nothing happens until the player taps.</p>
+    <p>All commands fall into one of those two groups:</p>
+    <table>
+      <tr><th>Command</th><th>Carried out by</th><th>Then</th></tr>
+      <tr><td><code>say</code></td><td><a href="screen-layers.html#the-typewriter">Typewriter</a></td><td>waits for a tap</td></tr>
+      <tr><td><code>choice</code></td><td><a href="variables.html#choices">ChoiceOverlay</a></td><td>waits for an option</td></tr>
+      <tr><td><code>end</code></td><td><code>returnToTitle()</code></td><td>stops</td></tr>
+      <tr><td><code>set</code></td><td><a href="variables.html">GameEngine.js</a></td><td>continues</td></tr>
+      <tr><td><code>label</code></td><td>nothing, it is only a marker</td><td>continues</td></tr>
+      <tr><td><code>jump</code>, <code>jump_if</code></td><td><code>applyJump()</code></td><td>continues at the new place</td></tr>
+      <tr><td><code>bg</code></td><td><a href="screen-layers.html#the-background">background Image</a></td><td>continues</td></tr>
+      <tr><td><code>sprite</code>, <code>sprite_remove</code></td><td><a href="sprites.html">SpriteLayer</a></td><td>continues</td></tr>
+      <tr><td><code>style</code></td><td><a href="style-resolution.html">GameEngine.js</a></td><td>continues</td></tr>
+      <tr><td><code>audio_bg</code>, <code>audio_fx</code>, <code>audio_loop</code></td><td><a href="audio.html">AudioController</a></td><td>continues</td></tr>
+      <tr><td>anything else</td><td>a warning in the log</td><td>continues</td></tr>
+    </table>
+
+    <h3 id="the-start-of-the-sample-game">The start of the sample game</h3>
+    <p>These are the first commands of <code>scene_0001.json</code>:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/game/script/scene_0001.json#L5-L12">qml/game/script/scene_0001.json, lines 5–12</a></figcaption>
+<pre><code>{ "cmd": "set", "var": "chapter_title", "op": "set", "value": "Prologue" },
+{ "cmd": "show_hud", "var": "chapter_title", "visible": true },
+
+{ "cmd": "bg",    "image": "bg/centre_exterior_evening.png", "transition": "fade" },
+{ "cmd": "audio_bg", "action": "setMusic", "tracks": ["music/Origami.mp3"], "transition": "crossfade", "fadeTime": 800 },
+{ "cmd": "audio_fx", "file": "sfx/tram_distant.mp3" },
+
+{ "cmd": "say", "speaker": null, "text": "You are at your local community center. Just in front of it is a notice board." },</code></pre>
+</figure>
+    <p>One call to <code>processNext()</code> runs all six. The variable is set,
+    <code>show_hud</code> is not a command the engine knows and is skipped with a warning, the background
+    appears, the music and the tram start, and <code>say</code> stops the chain. For the player it all
+    happens at once.</p>
+
+    <div class="note"><strong>Why a loop needs a tap in it.</strong> Because <code>processNext()</code>
+    calls itself, a run of commands without <code>say</code> or <code>choice</code> goes one call deeper
+    each time. For a normal scene that is no problem. A loop made only of <code>label</code> and
+    <code>jump</code> never stops going deeper, until JavaScript gives up with "Maximum call stack size
+    exceeded".</div>
+
+    <h2 id="the-tap">The tap</h2>
+    <p>The other half of the loop is a <code>MouseArea</code> that covers the whole screen:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L406-L417">pages/GameScreen.qml, lines 406–417</a></figcaption>
+<pre><code>MouseArea {
+    enabled: !awaitingChoice &amp;&amp; playable // When waiting for choice input, we should not continue to the next script line.
+    anchors.fill: parent
+    onClicked: {
+        if (typewriter.animating) {
+            typewriter.skip()
+        } else {
+            unsavedProgress = true
+            processNext()
+        }
+    }
+}</code></pre>
+</figure>
+    <p>The first tap on a line that is still being typed shows the full line. The next one moves the story
+    on. During a choice the area is switched off, so the player cannot tap past the options. It is also off
+    while <code>playable</code> is <code>false</code>, which is the case after the end of a story.</p>
+
+    <h2 id="labels-and-jumps">Labels and jumps</h2>
+    <p><code>jump</code>, <code>jump_if</code> and the options of a choice all have a
+    <code>label</code> or a <code>scene</code>, and all of them end up here:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L41-L54">pages/GameScreen.qml, lines 41–54</a></figcaption>
+<pre><code>function applyJump(target) {
+    if (target.label)       Engine.jumpToLabel(target.label)
+    else if (target.scene)  Engine.loadScene(target.scene)
+    else {
+        // Does nothing if no key is present
+        // This is deliberate, and not an unhandled branch
+        // The game will just continue with the next line
+        // This prevents having to write extra labels and jumps
+        // Still we want to warn a game author for possible typos:
+        console.warn("No jumping is set for this option.")
+        console.warn("This may very well be intentional, in that case ignore this warning.")
+        console.warn("But check for unintentional behaviour (for example typos)")
+    }
+}</code></pre>
+</figure>
+    <p>If both are present, <code>label</code> wins. If neither is, nothing changes and the story continues
+    with the next command. A choice option can use that to simply carry on.</p>
+    <p>Jumping to a label only changes the index:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L495-L502">GameEngine.js, lines 495–502</a></figcaption>
+<pre><code>function jumpToLabel(name) {
+    if (labelIndex.hasOwnProperty(name)){
+        cmdIndex = labelIndex[name];    //jump to the index corresponding to the label
+        return true;
+    }
+    console.warn("Unknown label: " + name);
+    return false;
+}</code></pre>
+</figure>
+    <p><code>jump_if</code> is the same as <code>jump</code>, with a condition in front:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L266-L269">pages/GameScreen.qml, lines 266–269</a></figcaption>
+<pre><code>case "jump_if":
+    if (Engine.evaluateCondition(command.condition)) applyJump(command)
+    processNext()
+    break</code></pre>
+</figure>
+
+    <h3 id="when-the-target-does-not-exist">When the target does not exist</h3>
+    <ul>
+      <li><strong>An unknown label</strong> gives a warning, and the story continues with the command after
+      the jump.</li>
+      <li><strong>A missing scene file</strong> makes <code>loadScene()</code> throw, so
+      <code>processNext()</code> breaks off and the game seems to ignore the tap. The old scene is still
+      loaded and the index is already past the jump, so the next tap continues with the command after
+      it.</li>
+    </ul>
+
+    <h2 id="the-end-of-a-scene">The end of a scene</h2>
+    <p>A story is finished with <code>end</code>. If a scene runs out of commands without one,
+    <code>nextCommand()</code> returns <code>null</code>. That is a mistake in the script, so it is logged,
+    and from there it is treated the same. Both call this function:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L360-L364">pages/GameScreen.qml, lines 360–364</a></figcaption>
+<pre><code>function returnToTitle() {
+    playable = false
+    Components.AudioController.stopAll(200)
+    if (pageStack.currentPage === gameScreen) pageStack.push(Qt.resolvedUrl("../pages/TitlePage.qml"), {gameScreen: gameScreen, hasPreloadedSave: false}, PageStackAction.Immediate)
+}</code></pre>
+</figure>
+    <p>The sound fades out in 200 milliseconds and a new title page is put on top. Because
+    <code>playable</code> is now <code>false</code>, the player cannot swipe back to the finished game and
+    starts a new one or loads a save from the pulley menu. The check on <code>currentPage</code> makes sure
+    the title page is only pushed when the game is actually in view.</p>
+
+    <div class="pager">
+      <a href="settings.html">← Settings</a>
+      <a href="sprites.html">Sprites and animation →</a>
+    </div>
   </main>
 </div>
 <script src="../../assets/js/sitemap.js"></script>

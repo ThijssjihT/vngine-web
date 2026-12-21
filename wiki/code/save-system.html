@@ -10,9 +10,396 @@
 <body>
 <div class="layout">
   <aside class="sidebar" data-wiki-tree></aside>
-  <main>
+  <main class="walkthrough">
+    <p class="byline">Written by Claude Opus 5.6</p>
     <h1>Save system</h1>
-    <div class="todo"><strong>TODO</strong> — this page has not been written yet.</div>
+    <p class="lede">A save has to bring back the place in the story, the variables, and everything the player
+    saw and heard. This chapter comes last because it touches nearly every part from the chapters before
+    it.</p>
+
+    <p class="files-line"><strong>Files:</strong> <code>components/SaveManager.qml</code>,
+    <code>pages/GameScreen.qml</code>, <code>pages/SaveGamePage.qml</code>,
+    <code>pages/LoadGamePage.qml</code>, <code>pages/UnsavedProgressDialog.qml</code>,
+    <code>components/Constants.js</code></p>
+
+    <h2 id="the-database">The database</h2>
+    <p>Saves are rows in a small SQLite database, which QML offers as <code>LocalStorage</code>. Settings use
+    the same database with a table of their own.</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/SaveManager.qml#L238-L257">components/SaveManager.qml, lines 238–257</a></figcaption>
+<pre><code>function initialize() {
+    if (ready) return
+    _db = LocalStorage.openDatabaseSync(
+        Constants.dbName, Constants.dbVersion,
+        Constants.dbDescription, Constants.dbSize)
+    _db.transaction(function(tx) {
+        tx.executeSql(
+            "CREATE TABLE IF NOT EXISTS saves (" +
+            "  slot       INTEGER PRIMARY KEY, " +
+            "  scene_id   TEXT    NOT NULL, " +
+            "  cmd_index  INTEGER NOT NULL, " +
+            "  variables  TEXT    NOT NULL, " +
+            "  screen     TEXT, " +
+            "  label      TEXT, " +
+            "  screenshot TEXT, " +
+            "  saved_at   INTEGER NOT NULL)")
+        tx.executeSql("CREATE TABLE IF NOT EXISTS flags (key TEXT PRIMARY KEY, value TEXT)")
+    })
+    ready = true
+}</code></pre>
+</figure>
+    <p>One row in <code>saves</code> is one slot. The place in the story is in <code>scene_id</code> and
+    <code>cmd_index</code>. <code>variables</code> and <code>screen</code> are complete objects, stored as
+    JSON text. Slot 0 is the quick save, and slots 1 and up are for the player.</p>
+    <p>The <code>flags</code> table has nothing to do with the story. It remembers which
+    <a href="startup.html#the-gesture-hints">gesture hints</a> have been shown.</p>
+
+    <h2 id="what-goes-into-a-save">What goes into a save</h2>
+    <p>Variables and an index are not enough. The background may have been set twenty commands ago, and the
+    engine does not run a scene again from the start to find out. So <code>GameScreen</code> describes the
+    screen as it is now:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L121-L130">pages/GameScreen.qml, lines 121–130</a></figcaption>
+<pre><code>function buildScreenBlob() {  //leftover name, also saves sounds and styles into the blob together with the graphics
+    var sprites = spriteLayer.toList()
+    return {
+        background:     currentBg,
+        sprites:        sprites,
+        dialogue:       { speaker: speakerName, text: typewriter.fullText },
+        activeStyleIds: activeStyleIds,
+        sound:          Components.AudioController.toBlob()
+    }
+}</code></pre>
+</figure>
+    <p>Each part supplies its own piece: the sprite layer gives its list, the typewriter the full line, and the
+    <code>AudioController</code> its music and loops. Everything is a path, an id, a number or a piece of text. No
+    picture or style is copied into the save.</p>
+    <p>Together with the rest, it becomes a pending save:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/SaveManager.qml#L53-L68">components/SaveManager.qml, lines 53–68</a></figcaption>
+<pre><code>function stagePendingSave(sceneId, cmdIndex, variables, screen, presetLabel) {
+    // This is called by GameScreen, to save game state into a variable
+    // while GameScreen is still visible, before a pageStack.push() is called
+    var commandIndex    = cmdIndex
+    var currentCommand  = Engine.commands[cmdIndex - 1].cmd
+
+    if (currentCommand === "choice") commandIndex--
+    _pending = {
+        sceneId:        sceneId,        //What scene we are in
+        cmdIndex:       commandIndex,   //What row we are on at this scene
+        variables:      variables,      //JS object containing all variables and their values
+        screen:         screen,         //JS object containing instructions for building up everything the player sees and hears (graphics, text, styles, sound)
+        presetLabel:    presetLabel,    //User overwritable save game label
+        slot:           -1
+    }
+}</code></pre>
+</figure>
+    <p>The line with <code>commandIndex--</code> is about the index being one ahead. While the player reads a
+    line, <code>cmdIndex</code> already points at the next command. For a <code>say</code> that is what we
+    want: the line itself comes from the screen description, and the story continues after it. A choice
+    cannot be restored from a description, because its options and conditions have to be worked out again. So
+    in that case, the index goes back to the choice itself.</p>
+
+    <h2 id="saving-takes-three-steps">Saving takes three steps</h2>
+    <p>Choosing a slot happens on another page, while the picture for the save has to be taken from the game.
+    That is why saving is divided into three steps, with <code>_pending</code> holding on to the data in
+    between.</p>
+
+    <h3 id="1-stage">1. Stage</h3>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L376-L382">pages/GameScreen.qml, lines 376–382</a></figcaption>
+<pre><code>MenuItem {
+    text: qsTr("Save")
+    onClicked: {
+        stageSaveGame()
+        pageStack.push(Qt.resolvedUrl("SaveGamePage.qml"))
+    }
+}</code></pre>
+</figure>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L79-L85">pages/GameScreen.qml, lines 79–85</a></figcaption>
+<pre><code>function stageSaveGame() {
+    Components.SaveManager.stagePendingSave(
+                Engine.currentScene,
+                Engine.cmdIndex,
+                Engine.variables,
+                buildScreenBlob(),
+                Engine.variables[Engine.manifest.save_display_variable] || "empty")}</code></pre>
+</figure>
+    <p>The state is collected first, and then the page with slots opens. The save has no slot yet, so
+    <code>slot</code> is -1. Its label comes from the variable that the manifest names in
+    <code>save_display_variable</code>.</p>
+
+    <h3 id="2-pick-a-slot">2. Pick a slot</h3>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/SaveGamePage.qml#L176-L182">pages/SaveGamePage.qml, lines 176–182</a></figcaption>
+<pre><code>onClicked: {
+    if (editing) return
+<span class="cut">⋯ 2 lines left out ⋯</span>
+    SaveManager.finalizePending(model.slot, SaveManager.pendingLabel())
+    pageStack.pop()
+}</code></pre>
+</figure>
+    <p><code>finalizePending()</code> only fills in the slot and the label. Nothing has been written at this
+    point. The page closes itself, and an occupied slot is chosen just like an empty one, without a
+    question.</p>
+
+    <h3 id="3-commit">3. Commit</h3>
+    <p>Closing the page makes <code>GameScreen</code> active again, and that is the signal to finish the
+    job:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L204-L210">pages/GameScreen.qml, lines 204–210</a></figcaption>
+<pre><code>onStatusChanged: {
+    if (status !== PageStatus.Active) return
+    quickLoadMenuItem.enabled = Components.SaveManager.slotHasSave(0)
+    if (Components.SaveManager.pendingSlot() &gt;= 0) {
+        commitSave(Components.SaveManager.pendingSlot())
+    }
+}</code></pre>
+</figure>
+    <p>If the player went back without choosing, the slot is still -1 and nothing happens. Otherwise:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L87-L100">pages/GameScreen.qml, lines 87–100</a></figcaption>
+<pre><code>function commitSave(slot) {
+    if ((slot === null ) || (slot &lt; 0 )) {
+        return false
+    }
+    gameRoot.grabToImage(function(result) {
+        if (result) {
+            var filename    = "save_" + slot + ".jpg"
+            var dir         = StandardPaths.data
+            result.saveToFile(dir + "/" + filename)
+            Components.SaveManager.commitSave(filename)
+        }
+    }, Qt.size(thumbWidth, thumbHeight))
+    unsavedProgress = false
+}</code></pre>
+</figure>
+    <p><code>grabToImage()</code> makes a picture of the game and calls the function when it is ready, a
+    moment later. Only then is the picture saved and the row written:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/SaveManager.qml#L76-L92">components/SaveManager.qml, lines 76–92</a></figcaption>
+<pre><code>function commitSave(screenshotPath) {
+    //saves the gamestate
+    if (!_pending) return false
+    if (_pending.slot &lt; 0) return false
+    if (!_pending.presetLabel || (_pending.presetLabel === "")) _pending.presetLabel = "untitled"
+    if (!_db) initialize()
+
+    _db.transaction(function(tx) {
+        tx.executeSql(
+                    "INSERT OR REPLACE INTO saves " +
+                    "(slot, scene_id, cmd_index, variables, screen, label, screenshot, saved_at) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    [_pending.slot, _pending.sceneId, _pending.cmdIndex, JSON.stringify(_pending.variables), JSON.stringify(_pending.screen), _pending.presetLabel, screenshotPath, Math.floor(Date.now() / 1000) ])
+    })
+    clearSaveData()
+    return true
+}</code></pre>
+</figure>
+    <p><code>INSERT OR REPLACE</code> overwrites the slot if it was in use. The picture is called
+    <code>save_</code> plus the slot number, so it is overwritten along with it.</p>
+    <p>The last argument of <code>grabToImage()</code> is the size of the picture. <code>thumbWidth</code>
+    and <code>thumbHeight</code> are both 0, because the function that calculates them,
+    <code>computeThumbSize()</code>, is not called anywhere. With an empty size, QML uses the size of the
+    item, so the pictures are as large as the screen.</p>
+
+    <h3 id="quick-save">Quick save</h3>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L102-L107">pages/GameScreen.qml, lines 102–107</a></figcaption>
+<pre><code>// Quick save menu item:
+function doQuickSave() {
+    stageSaveGame()
+    Components.SaveManager.finalizePending(0, "Quicksave")
+    commitSave(0)
+}</code></pre>
+</figure>
+    <p>The same three steps, one after the other. There is no page in between, because the slot is always
+    0.</p>
+
+    <h2 id="loading">Loading</h2>
+    <p>Loading has a waiting room as well. <code>loadSavedGame()</code> reads the row, turns the JSON back into
+    objects, and puts the result in <code>_pendingLoad</code>. At launch,
+    <code>loadMostRecentSave()</code> does the same for the newest save. Nothing in the game has changed
+    yet. That happens here:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L167-L180">pages/GameScreen.qml, lines 167–180</a></figcaption>
+<pre><code>function resumeLoaded() {
+    resetSession()
+    Engine.gameInProgress = true
+    Components.SaveManager.finishLoading()
+    buildScreenFromScreenBlob(Components.SaveManager.pendingScreen())
+    Components.SaveManager.clearPendingLoad()
+    playable = true
+    if (!Engine.commands[Engine.cmdIndex]) {    // if we save on a script authoring error, and load that game
+        Engine.cmdIndex--                       // we go back one line
+        processNext()                           // and trigger the existing fail code
+    } else if (Engine.commands[Engine.cmdIndex].cmd === "choice") {
+        processNext()                           // if saved on a choice, we retrigger that code
+    }
+}</code></pre>
+</figure>
+
+    <h3 id="the-story">The story</h3>
+    <p>After <code>resetSession()</code> has cleaned up, <code>finishLoading()</code> restores the scene, the
+    index and the variables:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/SaveManager.qml#L223-L236">components/SaveManager.qml, lines 223–236</a></figcaption>
+<pre><code>function finishLoading() {
+    if (!_pendingLoad) return
+    Engine.loadScene(_pendingLoad.sceneId)
+    Engine.cmdIndex = _pendingLoad.cmdIndex
+
+    // Default variables and values are loaded and will
+    // be overwritten. This prevents errors when variables
+    // have been added after game update.
+    var saved = _pendingLoad.variables
+    for (var name in saved) {
+        if (saved.hasOwnProperty(name))
+            Engine.variables[name] = saved[name]
+    }
+}</code></pre>
+</figure>
+    <p>The saved variables are written one by one over the starting values from the manifest. A variable that
+    was added in an update of the game is not in an old save, and this way it still has its default.</p>
+
+    <h3 id="the-screen">The screen</h3>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L132-L145">pages/GameScreen.qml, lines 132–145</a></figcaption>
+<pre><code>function buildScreenFromScreenBlob(screenBlob) {
+    if (!screenBlob) return
+    currentBg = screenBlob.background
+    spriteLayer.restoreFrom(screenBlob.sprites)
+    activeStyleIds  = screenBlob.activeStyleIds
+    textboxStyle    = Engine.resolveStyle("textbox", activeStyleIds.textbox)
+    choiceStyle     = Engine.resolveStyle("choice", activeStyleIds.choice)
+    hudStyle        = Engine.resolveStyle("hud", activeStyleIds.hud)
+    if (screenBlob.dialogue) {
+        speakerName   = screenBlob.dialogue.speaker
+        typewriter.setImmediate(screenBlob.dialogue.text)
+    }
+    Components.AudioController.restoreFrom(screenBlob.sound)
+}</code></pre>
+</figure>
+    <p>This is <code>buildScreenBlob()</code> in reverse. The line of dialogue appears at once, without being
+    typed out again.</p>
+
+    <h3 id="continuing">Continuing</h3>
+    <p>In most cases that is all. The line is on the screen, and the story waits for a tap as if nothing had
+    happened. The last part of <code>resumeLoaded()</code> handles two exceptions:</p>
+    <ul>
+      <li><strong>There is no command at the saved index.</strong> The game was saved on the last line of a
+      scene that has no <code>jump</code> or <code>end</code> after it. The index goes back one, so that
+      line is shown again. The next tap runs into the end of the scene and the
+      <a href="command-loop.html#the-end-of-a-scene">normal handling</a> of that mistake.</li>
+      <li><strong>The next command is a choice.</strong> It is carried out, so the menu appears. This is meant
+      for a game that was saved during a choice. It also applies to a save made on the line just before one:
+      after loading, the menu is already open.</li>
+    </ul>
+
+    <h2 id="unsaved-progress">Unsaved progress</h2>
+    <p><code>unsavedProgress</code> becomes <code>true</code> when the player taps to continue or picks an
+    option, and <code>false</code> after a save, a load or a new game. The load page looks at it before
+    it throws anything away:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/LoadGamePage.qml#L83-L92">pages/LoadGamePage.qml, lines 83–92</a></figcaption>
+<pre><code>onClicked: {
+    if (editing) return
+    if (gameScreen.playable &amp;&amp; gameScreen.unsavedProgress) {
+        pageStack.push(Qt.resolvedUrl("UnsavedProgressDialog.qml"), { gameScreen: gameScreen, action: "load", loadSlot: model.slot })
+        return
+    }
+    SaveManager.loadSavedGame(model.slot)
+    gameScreen.resumeLoaded()
+    pageStack.pop(gameScreen)
+}</code></pre>
+</figure>
+    <p>Without unsaved progress, the save is loaded behind the page, and <code>pop(gameScreen)</code> then
+    closes every page above the game. With unsaved progress, a dialog comes first. It has no logic of its own
+    and only passes on what the player wanted:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/UnsavedProgressDialog.qml#L11-L14">pages/UnsavedProgressDialog.qml, lines 11–14</a></figcaption>
+<pre><code>acceptDestination:          gameScreen
+acceptDestinationAction:    PageStackAction.Pop
+
+onAccepted: gameScreen.runAction({ action: action, slot: loadSlot})</code></pre>
+</figure>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L147-L157">pages/GameScreen.qml, lines 147–157</a></figcaption>
+<pre><code>// Needed by UnsavedProgressDialog
+function runAction(pending) {
+    if (pending.action === "new") {
+        beginNew()
+    } else if (pending.action === "load") {
+        Components.SaveManager.loadSavedGame(pending.slot)
+        resumeLoaded()
+    } else {
+        console.warn("runAction: unknown action \"" + pending.action + "\"")
+    }
+}</code></pre>
+</figure>
+    <p>"New game" uses the same dialog with <code>"new"</code> as the action. "Quick load" in the pulley menu
+    does not ask.</p>
+
+    <h2 id="the-lists-of-saves">The lists of saves</h2>
+    <p>Both pages use <code>listSavedGames()</code>, but show something different. The load page shows every
+    save, including the quick save. The save page leaves out slot 0 and also shows empty slots, with one new
+    slot at the top:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/SaveGamePage.qml#L22-L46">pages/SaveGamePage.qml, lines 22–46</a></figcaption>
+<pre><code>    for (var i = 0; i &lt; result.saves.length; i++)
+                allSlots[result.saves[i].slot] = result.saves[i]
+
+    //Now loop over the object we just build, but add one free slot at the beginning
+    for (var slot = result.maxSlot + 1; slot &gt; 0; slot--) { //add one empty slot to the list, don't list the autosave
+        var save = allSlots[slot]
+        if (save) {
+            append({
+                       slot:        slot,
+                       emptySlot:   false,
+                       label:       save.label,
+                       screenshot:  save.screenshot,
+                       savedAt:     save.savedAt
+            })
+        } else {
+            append({
+                       slot:        slot,
+                       emptySlot:   true,
+                       label:       "",
+                       screenshot:  "",
+                       savedAt:     0
+            })
+        }
+    }
+}</code></pre>
+</figure>
+    <p>A long press on a save opens a menu to rename or delete it. Deleting waits for a few seconds, so the
+    player can change their mind:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/SaveGamePage.qml#L189-L201">pages/SaveGamePage.qml, lines 189–201</a></figcaption>
+<pre><code>MenuItem {
+    text: qsTr("Delete")
+    onClicked: {
+        // All variables don't survive the remorseAction function for some reason, so we need local variables.
+        var targetSlot = model.slot
+        var manager = SaveManager
+        var listModel = saveSlotModel
+        slotDelegate.remorseAction(qsTr("Deleting save %1").arg(targetSlot), function() {
+            manager.deleteSave(targetSlot)
+            listModel.buildSavesList()
+        })
+    }
+}</code></pre>
+</figure>
+    <p>The function runs later, when the names from the page may no longer be available. That is why it uses
+    local copies.</p>
+    <p>Deleting removes the row from the database. The picture stays behind in the app's data folder,
+    because QML has no function to delete a file. It is overwritten when the slot is used again.</p>
+
+    <div class="pager">
+      <a href="audio.html">← Audio</a>
+      <a href="index.html">Back to the chapter list</a>
+    </div>
   </main>
 </div>
 <script src="../../assets/js/sitemap.js"></script>

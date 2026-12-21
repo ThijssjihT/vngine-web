@@ -10,9 +10,338 @@
 <body>
 <div class="layout">
   <aside class="sidebar" data-wiki-tree></aside>
-  <main>
+  <main class="walkthrough">
+    <p class="byline">Written by Claude Opus 5.6</p>
     <h1>Sprites and animation</h1>
-    <div class="todo"><strong>TODO</strong> — this page has not been written yet.</div>
+    <p class="lede">A sprite command can name a plain picture or a JSON file with layers and animations.
+    The engine turns both into the same kind of object, so the part that draws them never has to know the
+    difference.</p>
+
+    <p class="files-line"><strong>Files:</strong> <code>GameEngine.js</code> (from
+    <code>beginSpritePipeline()</code> to <code>resolveAnimations()</code>),
+    <code>components/SpriteLayer.qml</code>, <code>pages/GameScreen.qml</code></p>
+
+    <h2 id="from-command-to-list">From command to list</h2>
+    <p>The two sprite commands do very little themselves:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L293-L301">pages/GameScreen.qml, lines 293–301</a></figcaption>
+<pre><code>case "sprite":
+    spriteLayer.show(command.id, command.image, command.position)
+    processNext()
+    break
+
+case "sprite_remove":
+    spriteLayer.remove(command.id)
+    processNext()
+    break</code></pre>
+</figure>
+    <p><code>SpriteLayer</code> keeps a <code>ListModel</code> with one entry per sprite on screen. Each
+    entry has three fields: the id, the file and the position.</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/SpriteLayer.qml#L77-L98">components/SpriteLayer.qml, lines 77–98</a></figcaption>
+<pre><code>function show(sId, src, pos) {
+    if (pos === undefined) {
+        pos = "center"
+        console.warn("Position not set for sprite \"" + sId + "\" \"" + src + "\"")
+        console.warn("Default to center position for sprite \"" + sId + "\"")
+    }
+    for (var i = 0; i &lt; spriteModel.count; i++) {
+        if (spriteModel.get(i).spriteId === sId) {
+            spriteModel.setProperty(i, "spriteSource", src)
+            spriteModel.setProperty(i, "position", pos)
+            /*
+              We can't set a x and y position here, because it will need to reference
+              object sizes, like the size of the sprite and such. At the point where
+              this function runs, the spriteModel is being populated, so nothing has
+              yet been drawn. So we give the Image object the raw data, and let it
+              calculate its own position.
+            */
+            return
+        }
+    }
+    spriteModel.append({ "spriteId": sId, "spriteSource": src, "position": pos })
+}</code></pre>
+</figure>
+    <p>If the id is already on screen, only the file and position of that entry change. Otherwise a new
+    entry is added at the end, which also means that a newer sprite is drawn in front of an older one.
+    Nothing is loaded or measured here. The list says what should be there, and QML builds it.</p>
+
+    <h2 id="the-pipeline">The pipeline</h2>
+    <p>For each entry in the list, QML creates an <code>Item</code>, and that item asks the engine what to
+    draw:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L96-L116">GameEngine.js, lines 96–116</a></figcaption>
+<pre><code>function beginSpritePipeline(path) {
+    var IMAGE_EXTENSIONS = { png: true, jpg: true, jpeg: true }
+
+    // 1. filename guard
+    if (typeof path !== "string" || path === "") {
+        console.warn("Sprite has no file set")
+        return null
+    }
+    if (path.indexOf("..") !== -1 || path.charAt(0) === "/" || path.indexOf("\\") !== -1) {
+        console.warn("Sprite path \"" + path + "\" is not valid. Use a path relative to assets/sprites, without \"..\" or \"\\\"")
+        return null
+    }
+
+    // 2. delegate to correct asset handler
+    var extension = getExtension(path)
+    if (IMAGE_EXTENSIONS[extension] === true) return makeStaticSpriteState(path)
+    if (extension === "json") return loadSpriteState(path)
+
+    console.warn("Sprite \"" + path + "\" has an unknown file type. Expected .json, .png, .jpg, .jpeg")
+    return null
+}</code></pre>
+</figure>
+    <p>The path comes from a script, so it is checked first. It has to stay inside
+    <code>assets/sprites</code>. After that, the extension decides the route.</p>
+
+    <h3 id="a-plain-image">A plain image</h3>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L118-L124">GameEngine.js, lines 118–124</a></figcaption>
+<pre><code>function makeStaticSpriteState(imagePath) {
+    return normalizeSpriteState({
+        layers:     [ { id: "main", z: 0} ],
+        assets:     [ { id: "staticSprite", layer: "main", file: imagePath } ],
+        animations: [ { animationId: "static", type: "once", steps: [ { id: "staticSprite" } ] } ]
+    }, imagePath)
+}</code></pre>
+</figure>
+    <p>A single picture is written out as the smallest possible sprite object: one layer, one image, and
+    an animation of one step. From here on it is treated like any other.</p>
+
+    <h3 id="a-sprite-object">A sprite object</h3>
+    <p>A <code>.json</code> file is loaded by <code>loadSpriteState()</code> and goes to the same function,
+    which checks it in three steps:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L142-L158">GameEngine.js, lines 142–158</a></figcaption>
+<pre><code>function normalizeSpriteState(rawData, sourceName) {
+    // 4. build layerIndex from the layers array, check duplicates
+    var layersById = buildLayersById(rawData, sourceName)
+    if (layersById === null) return null
+
+    // 5. Assets: array of { id, file, z }, repeater loops over this
+    var assetArray = buildAssets(rawData, layersById, sourceName)
+    if (assetArray === null) return null
+
+    // 6. animations: check every step's asset id exists, fill in duration
+    var animationArray = resolveAnimations(rawData, assetArray, sourceName)
+    if (animationArray === null) return null
+<span class="cut">⋯ 3 lines left out ⋯</span>
+    return { assets: assetArray, animations: animationArray }
+}</code></pre>
+</figure>
+    <ol>
+      <li><code>buildLayersById()</code> makes a lookup from layer name to <code>z</code>.</li>
+      <li><code>buildAssets()</code> makes the list of images. Each image gets the <code>z</code> of its
+      layer, so the layers themselves are not needed any more after this.</li>
+      <li><code>resolveAnimations()</code> checks every animation step and fills in what may be left
+      out.</li>
+    </ol>
+    <p>The comments in the code show what goes in and what comes out. This is the one for animations:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L266-L287">GameEngine.js, lines 266–287</a></figcaption>
+<pre><code>/* EXAMPLE:
+  Input:
+    { "animationId": "blink", "type": "loop", "steps": [
+        { "id": "eyesOpen",   "duration": 4000, "randomize": 500 },
+        { "id": "eyesClosed", "duration": 150 }
+    ] },
+    { "animationId": "gasp", "type": "once", "steps": [
+        { "id": "mouthClosed", "duration": 2000 },
+        { "id": "mouthOpen" }
+    ] }
+  Output:
+    [
+        { animationId: "blink", type: "loop", steps: [
+            { id: "eyesOpen",   duration: 4000, randomize: 500 },
+            { id: "eyesClosed", duration: 150,  randomize: 0 }
+        ] },
+        { animationId: "gasp", type: "once", steps: [
+            { id: "mouthClosed", duration: 2000, randomize: 0 },
+            { id: "mouthOpen",   duration: 0,    randomize: 0 }
+        ] }
+    ]
+*/</code></pre>
+</figure>
+    <p>All three functions stop at the first mistake, log what is wrong, and return <code>null</code>. The
+    pipeline then returns <code>null</code> too, and the sprite is not drawn. The rest of the scene
+    continues.</p>
+    <p>A few things are repaired or allowed. An animation without an id gets one, and a loop
+    with a single step becomes <code>once</code>. The last step of a <code>once</code> animation may leave
+    out its duration, because nothing comes after it:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L335-L343">GameEngine.js, lines 335–343</a></figcaption>
+<pre><code>if (typeof step.duration !== "number" || step.duration &lt;= 0)  {
+    if (animation.type === "once" &amp;&amp; j === animation.steps.length - 1) { // allow undefined or 0 duration only for last step in an animation that isn't looped.
+        step.duration = 0
+    } else {
+        console.warn (sourceName + ": animation " + i + " step " + j + ":")
+        console.warn("Duration not set")
+        return null
+    }
+}</code></pre>
+</figure>
+
+    <h2 id="drawing-it">Drawing it</h2>
+    <p>This is the item that <code>SpriteLayer</code> makes for each entry:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/SpriteLayer.qml#L12-L34">components/SpriteLayer.qml, lines 12–34</a></figcaption>
+<pre><code>Repeater {
+    model: spriteModel
+    delegate: Item {
+        id: sprite
+
+        property var spriteState: Engine.beginSpritePipeline(model.spriteSource)
+
+        height:     spriteLayer.height * 0.9
+        width:      assetRepeater.count &gt; 0 ? assetRepeater.itemAt(0).width : 0
+        x:          spriteLayer.spriteX(model.position, width)
+        y:          spriteLayer.spriteY(model.position, height)
+
+        Repeater {
+            id:     assetRepeater
+            model:  sprite.spriteState !== null ? sprite.spriteState.assets : []
+            delegate: Image {
+                property string assetId: modelData.id
+                source:             Engine.assetPath("sprites/" + modelData.file)
+                sourceSize.height:  sprite.height
+                z:                  modelData.z
+                visible:            false
+            }
+        }</code></pre>
+</figure>
+    <p><code>spriteState</code> is a binding on the file name. If a <code>sprite</code> command
+    gives the same id a new file, the pipeline runs again, and the images and timers are replaced
+    together. If only the position changes, the sprite moves and its animation keeps running.</p>
+    <p>The inner <code>Repeater</code> creates one <code>Image</code> per asset, all of them invisible.
+    Every image of a sprite is therefore loaded from the start, and an animation only has to switch them on
+    and off.</p>
+    <p>For the size, the height is fixed at 90% of the screen. Setting only
+    <code>sourceSize.height</code> lets QML work out the width of each image from its own proportions, and
+    the sprite takes the width of the first one. That is why all images in one sprite object should have
+    the same dimensions: they are placed on top of each other from the top left corner.</p>
+
+    <h2 id="one-timer-per-animation">One timer per animation</h2>
+    <p>A <code>Repeater</code> can only create items that can be drawn. A <code>Timer</code> cannot, so the timers
+    are made by an <code>Instantiator</code>:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/SpriteLayer.qml#L36-L65">components/SpriteLayer.qml, lines 36–65</a></figcaption>
+<pre><code>Instantiator {  //create a timer for each animation
+    model: sprite.spriteState !== null ? sprite.spriteState.animations : []
+
+    delegate: Timer {
+        property var animation: modelData
+        property int stepIndex: 0
+        property var shownImage:null
+
+        running:            assetRepeater.count === sprite.spriteState.assets.length  //Make sure all imgages exist before starting timers, so it can't miss.
+        repeat:             true
+        triggeredOnStart:   true  //immediately trigger to show first image and set timer length
+
+        onTriggered: {
+            var step = animation.steps[stepIndex]
+
+            if (shownImage !== null) shownImage.visible = false
+            shownImage = sprite.findImage(step.id)
+            shownImage.visible = true
+
+            if (animation.type === "once" &amp;&amp; stepIndex === animation.steps.length - 1) {
+                stop()
+                return
+            }
+
+            var offset = Math.round((Math.random() * 2 - 1) * step.randomize)
+            interval = Math.max(1, step.duration + offset)
+            stepIndex = (stepIndex + 1) % animation.steps.length
+        }
+    }
+}</code></pre>
+</figure>
+    <p>Each time the timer goes off, it does the following:</p>
+    <ol>
+      <li>Hide the image it showed last, find the image for this step, and show it.</li>
+      <li>If this was the last step of a <code>once</code> animation, stop. The image stays visible.</li>
+      <li>Otherwise set its own <code>interval</code> to the duration of this step, moved up or down by a
+      random amount of at most <code>randomize</code> milliseconds.</li>
+      <li>Move on to the next step. The <code>%</code> makes it start over after the last one.</li>
+    </ol>
+    <p><code>triggeredOnStart</code> makes the first step appear at once, without waiting for an interval.
+    The condition on <code>running</code> holds the timer back until all images exist.</p>
+    <p>Each timer remembers only its own <code>shownImage</code>. Two animations in one sprite, such as
+    blinking eyes and a moving mouth, therefore run next to each other without knowing about one another.
+    An image that no step ever mentions stays invisible.</p>
+    <p>The image is found by its id:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/SpriteLayer.qml#L67-L73">components/SpriteLayer.qml, lines 67–73</a></figcaption>
+<pre><code>//used by timers to find the Image for an animation step
+function findImage(assetId) {
+    for (var i = 0; i &lt; assetRepeater.count; i++) {
+        if (assetRepeater.itemAt(i).assetId === assetId) return assetRepeater.itemAt(i)
+    }
+    return null
+}</code></pre>
+</figure>
+    <p>The timer uses the result without checking for <code>null</code>. It can do that because the
+    pipeline has already rejected any animation with a step that points to an image that is not there.</p>
+
+    <h2 id="where-it-stands">Where it stands</h2>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/SpriteLayer.qml#L107-L119">components/SpriteLayer.qml, lines 107–119</a></figcaption>
+<pre><code>function spriteX(pos, sprWidth) {
+    if (pos === "left")     return 0
+    if (pos === "right")    return width - sprWidth
+    if (pos.indexOf("%") !== -1)                    //If exact x and y coordinates are given
+        return parseFloat(pos.split(",")[0]) / 100 * width - sprWidth / 2
+    return (width - sprWidth) / 2          //Default center position
+}
+
+function spriteY(pos, sprHight) {
+    if (pos.indexOf("%") !== -1)
+        return parseFloat(pos.split(",")[1]) / 100 * height - sprHight
+    return height - sprHight - clearance   // presets: bottom
+}</code></pre>
+</figure>
+    <p>The bindings on <code>x</code> and <code>y</code> call these functions with the size of the sprite,
+    so the position is corrected as soon as the width is known. <code>left</code>, <code>right</code> and
+    <code>center</code> stand on the bottom of the screen. With a pair such as
+    <code>"60%,100"</code>, the first number is where the middle of the sprite goes and the second where its
+    bottom edge goes, both as a percentage of the screen. The percent sign is what tells the two notations
+    apart.</p>
+
+    <h2 id="removing-and-saving">Removing and saving</h2>
+    <p><code>sprite_remove</code> takes the entry out of the list, and QML destroys the item with its images
+    and timers. An id that is not on screen is ignored. <code>resetSession()</code> uses
+    <code>clear()</code> to empty the whole list.</p>
+    <p>Because the list describes everything, saving is short:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/SpriteLayer.qml#L121-L138">components/SpriteLayer.qml, lines 121–138</a></figcaption>
+<pre><code>function toList() {
+    var list = []
+    for (var i=0; i &lt; spriteModel.count; i++) {
+        var s = spriteModel.get(i)
+        list.push({
+            spriteId:       s.spriteId,
+            spriteSource:   s.spriteSource,
+            position:       s.position})
+    }
+    return list
+}
+
+function restoreFrom(list) {
+    for (var i = 0; i &lt; list.length; i++) {
+        var s = list[i]
+        show(s.spriteId, s.spriteSource, s.position)
+    }
+}</code></pre>
+</figure>
+    <p>Loading simply calls <code>show()</code> again for each sprite, in the same order. The step an
+    animation had reached is not stored, so animations start from the beginning.</p>
+
+    <div class="pager">
+      <a href="command-loop.html">← The command loop</a>
+      <a href="screen-layers.html">Screen layers →</a>
+    </div>
   </main>
 </div>
 <script src="../../assets/js/sitemap.js"></script>

@@ -666,6 +666,47 @@ td code { white-space: nowrap; }
 }
 .todo strong { color: var(--warn); }
 
+/* Same box as .todo, for remarks that are not a to-do. */
+.note {
+  border-left: 3px solid var(--highlight);
+  background: var(--surface);
+  padding: 0.8rem 1rem;
+  border-radius: 0 var(--radius) var(--radius) 0;
+  font-size: var(--step-body);
+  line-height: 1.75;
+  color: var(--ink-2);
+  margin: 1.5rem 0;
+}
+
+/* ---------------- code walkthrough (wiki/code/) ---------------- */
+
+.walkthrough .byline {
+  margin: 0 0 14px;
+  font-family: var(--mono);
+  font-size: var(--step-meta);
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+.walkthrough .files-line { font-size: 14px; }
+
+/* An excerpt from the engine. The caption links to the same lines on GitHub. */
+figure.code { margin: 22px 0 0; }
+figure.code figcaption {
+  font-family: var(--mono);
+  font-size: var(--step-meta);
+  color: var(--ink-3);
+}
+figure.code figcaption a { color: inherit; overflow-wrap: anywhere; }
+figure.code figcaption a:hover { color: var(--highlight); }
+figure.code pre { margin-top: 8px; padding: 16px 18px; font-size: 13px; line-height: 1.6; }
+.code .cut { color: var(--ink-3); font-style: italic; }
+
+/* long identifiers and paths may wrap, so a phone never scrolls the page sideways */
+.walkthrough :is(p, li, td, .note) code { white-space: normal; overflow-wrap: anywhere; }
+
+/* keep a linked heading clear of the sticky header */
+.walkthrough :is(h2, h3)[id] { scroll-margin-top: 84px; }
+
 /* A table whose first column holds long file paths (code walkthrough file map).
    Paths may wrap at the <wbr> after each slash, and nowhere else, instead of the
    site-wide nowrap on td code. Below 700px each row stacks into a block, so three columns

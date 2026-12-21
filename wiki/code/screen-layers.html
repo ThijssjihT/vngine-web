@@ -10,9 +10,321 @@
 <body>
 <div class="layout">
   <aside class="sidebar" data-wiki-tree></aside>
-  <main>
+  <main class="walkthrough">
+    <p class="byline">Written by Claude Opus 5.6</p>
     <h1>Screen layers</h1>
-    <div class="todo"><strong>TODO</strong> — this page has not been written yet.</div>
+    <p class="lede">Everything the player sees during the story is a stack of layers inside
+    <code>GameScreen</code>. Each layer is told what to show and how it should look, and knows nothing
+    about the story.</p>
+
+    <p class="files-line"><strong>Files:</strong> <code>pages/GameScreen.qml</code>,
+    <code>components/TextboxLayer.qml</code>, <code>components/Typewriter.qml</code>,
+    <code>components/ChoiceOverlay.qml</code>, <code>components/Constants.js</code></p>
+
+    <h2 id="the-stack">The stack</h2>
+    <p>In QML, an item that is written later is drawn on top. The order in this block is the order on the
+    screen:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L402-L443">pages/GameScreen.qml, lines 402–443</a></figcaption>
+<pre><code>Item {
+    id:             gameRoot
+    anchors.fill:   parent
+
+    MouseArea {
+        enabled: !awaitingChoice &amp;&amp; playable // When waiting for choice input, we should not continue to the next script line.
+        anchors.fill: parent
+        onClicked: {
+            if (typewriter.animating) {
+                typewriter.skip()
+            } else {
+                unsavedProgress = true
+                processNext()
+            }
+        }
+    }
+
+    Image {
+        id:             background
+        anchors.fill:   parent
+        source:         Engine.assetPath(currentBg)
+        fillMode:       Image.PreserveAspectCrop  //Crop, or black borders? Maybe in the game.json?
+    }
+
+    Components.SpriteLayer {
+        id:             spriteLayer
+        anchors.fill:   parent
+    }
+
+    Components.TextboxLayer{
+        style:      textboxStyle
+        speaker:    speakerName
+        text:       typewriter.visibleText
+    }
+
+    Components.ChoiceOverlay {
+        style:              choiceStyle
+        active:             awaitingChoice
+        choiceModel:        choiceModel
+        onOptionSelected:   selectChoice(index)
+    }
+}</code></pre>
+</figure>
+    <p>The <code>MouseArea</code> is at the very bottom, and still receives the taps. The image, sprites and
+    textbox above it do not handle input, so a tap falls through them. The options of a choice do have a
+    <code>MouseArea</code> of their own, and they are on top.</p>
+    <p>All layers are children of <code>gameRoot</code>. The pulley menu is not. A save makes its picture
+    from <code>gameRoot</code>, so the menu is never in it.</p>
+    <p>The connection between the story and the screen is made of bindings.
+    <code>processNext()</code> changes a property such as <code>speakerName</code>, and the layer that uses
+    it follows. Only the choice overlay sends something back, with the signal
+    <code>optionSelected</code>.</p>
+
+    <h2 id="the-background">The background</h2>
+    <p>The <code>bg</code> command sets <code>currentBg</code>, and the image follows.
+    <code>assetPath()</code> puts the game folder in front of it:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L29-L31">GameEngine.js, lines 29–31</a></figcaption>
+<pre><code>function assetPath(rel) {
+    return rel === "" ? "" : gamePath + "/assets/" + rel
+}</code></pre>
+</figure>
+    <p>An empty string stays empty, which gives a scene without a background.
+    <code>PreserveAspectCrop</code> fills the screen and cuts off what sticks out.</p>
+
+    <h2 id="sizes-that-fit-every-screen">Sizes that fit every screen</h2>
+    <p>The numbers in a style file are not pixels. Every margin, padding, border, radius and spacing is
+    multiplied by <code>Theme.pixelRatio</code>, which Silica sets higher on sharper screens. You will see
+    it on almost every line of the next two components. Fractions, such as the height of the textbox, need
+    no correction.</p>
+
+    <h2 id="the-textbox">The textbox</h2>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/TextboxLayer.qml#L4-L32">components/TextboxLayer.qml, lines 4–32</a></figcaption>
+<pre><code>Rectangle {
+    property var    style:      ({})
+    property string speaker:    ""
+    property string text:       ""
+
+    readonly property color baseColor:  style.background.color
+    readonly property color borderBase: style.border.color
+
+    readonly property bool  atTop:       style.position === "top"
+    readonly property bool  atCenter:    style.position === "center"
+
+    id:             textboxLayer
+    height:         Math.max((parent.height - Theme.pixelRatio * (style.margins.top + style.margins.bottom)) * style.height, 0)
+    radius:         style.radius * Theme.pixelRatio
+    color:          Qt.rgba(baseColor.r, baseColor.g, baseColor.b, style.background.opacity)
+
+    border.width:   style.border.width * Theme.pixelRatio
+    border.color:   Qt.rgba(borderBase.r, borderBase.g, borderBase.b, style.border.opacity)
+
+    anchors.left:                   parent.left
+    anchors.leftMargin:             style.margins.left * Theme.pixelRatio
+    anchors.right:                  parent.right
+    anchors.rightMargin:            style.margins.right * Theme.pixelRatio
+    anchors.top:                    atTop ? parent.top : undefined
+    anchors.topMargin:              style.margins.top * Theme.pixelRatio
+    anchors.bottom:                 (atTop || atCenter) ? undefined : parent.bottom
+    anchors.bottomMargin:           style.margins.bottom * Theme.pixelRatio
+    anchors.verticalCenter:         atCenter ? parent.verticalCenter : undefined
+    anchors.verticalCenterOffset:   (style.margins.top - style.margins.bottom) * Theme.pixelRatio / 2</code></pre>
+</figure>
+    <p><code>style</code> is a finished object with every value filled in. The chapter
+    <a href="style-resolution.html">Styles</a> explains where it comes from. Three things in this block
+    deserve attention.</p>
+
+    <h3 id="colours">Colours</h3>
+    <p>A style file has a colour as text, such as <code>"#3050C0"</code>, and an opacity as a separate
+    number. Assigning the text to a <code>property color</code> makes QML translate it, after which
+    <code>.r</code>, <code>.g</code> and <code>.b</code> can be read. <code>Qt.rgba()</code> then puts the
+    opacity into the colour itself. Using <code>opacity</code> on the <code>Rectangle</code> would be
+    shorter, but it would also make the text inside it transparent.</p>
+
+    <h3 id="height">Height</h3>
+    <p>The top and bottom margins are taken off first, and <code>style.height</code> is a fraction of what
+    is left. With a height of 1 the box fills exactly the space between its margins.</p>
+
+    <h3 id="position">Position</h3>
+    <p>Only one of the three vertical anchors is used at a time. The other two are
+    <code>undefined</code>, which in QML means "not anchored". Anything other than <code>top</code> or
+    <code>center</code> puts the box at the bottom. For a centred box, the offset moves it to the middle of
+    the space between the margins, in case those are not equal.</p>
+
+    <h3 id="the-text">The text</h3>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/TextboxLayer.qml#L34-L58">components/TextboxLayer.qml, lines 34–58</a></figcaption>
+<pre><code>Column {
+    anchors.fill:           parent
+    anchors.leftMargin:     style.padding.left * Theme.pixelRatio
+    anchors.rightMargin:    style.padding.right * Theme.pixelRatio
+    anchors.topMargin:      style.padding.top * Theme.pixelRatio
+    anchors.bottomMargin:   style.padding.bottom * Theme.pixelRatio
+
+    Label {
+        id:             speakerLabel
+        text:           textboxLayer.speaker
+        color:          Theme.highlightColor
+        font.pixelSize: Theme.fontSizeSmall
+        font.bold:      true
+        visible:        textboxLayer.speaker !== ""
+    }
+
+    Label {
+        id:             dialogueLabel
+        text:           textboxLayer.text
+        color:          Theme.primaryColor
+        font.pixelSize: Theme.fontSizeSmall
+        wrapMode:       Text.WordWrap
+        width:          parent.width
+    }
+}</code></pre>
+</figure>
+    <p>A <code>Column</code> skips items that are not visible. When there is no speaker, the dialogue moves
+    up to take the place of the name. The colours and font size of the text come from the Silica theme and
+    are not part of the style. The box does not grow with the text and does not cut it off either, so a line
+    that is too long runs out of the box.</p>
+
+    <h2 id="the-typewriter">The typewriter</h2>
+    <p>The textbox shows <code>typewriter.visibleText</code>. The typewriter makes that text grow:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/Typewriter.qml#L4-L45">components/Typewriter.qml, lines 4–45</a></figcaption>
+<pre><code>QtObject {
+    id: typewriter
+
+    property string fullText:       ""
+    property string visibleText:    ""
+    property int    speed:          1   // 0 slow, 1 fast, 2 instant. Set from the scrollSpeed setting.
+    readonly property int   interval:   Constants.typewriterIntervals[speed]
+    readonly property bool  animating:  _timer.running
+
+    property Timer  _timer:         Timer{
+        interval:   typewriter.interval
+        repeat:     true
+        onTriggered: {
+            if (typewriter.visibleText.length &lt; typewriter.fullText.length) {
+                typewriter.visibleText = typewriter.fullText.substring(0, typewriter.visibleText.length + 1)
+            } else {
+                typewriter._timer.stop()
+            }
+        }
+    }
+
+    function start(text) {
+        if (speed === 2) {
+            setImmediate(text)
+            return
+        }
+        fullText        = text
+        visibleText     = ""
+        _timer.start()
+    }
+
+    function skip() {
+        _timer.stop()
+        visibleText     = fullText
+    }
+
+    function setImmediate(text) {
+        _timer.stop()
+        fullText    = text
+        visibleText = text
+    }
+}</code></pre>
+</figure>
+    <p>It keeps the full line and the visible part. Every tick of the timer makes the visible part one
+    character longer, and when both are the same length the timer stops. <code>animating</code> is simply
+    whether that timer is running, and <code>GameScreen</code> uses it to decide what
+    <a href="command-loop.html#the-tap">a tap</a> means.</p>
+    <p>The time per character comes from the list in <code>Constants.js</code>, with the text speed setting
+    as position in the list:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/Constants.js#L27">components/Constants.js, line 27</a></figcaption>
+<pre><code>var typewriterIntervals = [40, 15, 0] // ms per character, indexed by scrollSpeed: 0 slow, 1 fast, 2 instant</code></pre>
+</figure>
+    <p>At speed 2 the timer is not used at all: <code>start()</code> shows the whole line right away.
+    <code>setImmediate()</code> also serves to empty the box in <code>resetSession()</code>, and to put
+    back the line of a loaded game without typing it out again.</p>
+    <p>A <code>QtObject</code> cannot have child objects. That is why the timer is written as a property,
+    <code>_timer</code>, and not simply placed inside.</p>
+
+    <h2 id="the-choice-overlay">The choice overlay</h2>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/ChoiceOverlay.qml#L13-L30">components/ChoiceOverlay.qml, lines 13–30</a></figcaption>
+<pre><code>readonly property var   gridStyle:      style.grid
+readonly property color baseColor:      gridStyle.background.color
+readonly property color borderColor:    gridStyle.border.color
+
+readonly property real  maxWidth:       parent.width - Theme.pixelRatio * (gridStyle.margins.left + gridStyle.margins.right)
+readonly property real  maxHeight:      parent.height - Theme.pixelRatio * (gridStyle.margins.top + gridStyle.margins.bottom)
+
+visible:        active
+width:          maxWidth * gridStyle.width
+height:         choiceGrid.height + Theme.pixelRatio * (gridStyle.padding.top + gridStyle.padding.bottom)
+radius:         gridStyle.radius * Theme.pixelRatio
+color:          Qt.rgba(baseColor.r, baseColor.g, baseColor.b, gridStyle.background.opacity)
+
+border.width:   gridStyle.border.width * Theme.pixelRatio
+border.color:   Qt.rgba(borderColor.r, borderColor.g, borderColor.b, gridStyle.border.opacity)
+
+x:  gridStyle.margins.left * Theme.pixelRatio + (maxWidth - width) / 2
+y:  gridStyle.margins.top * Theme.pixelRatio + (maxHeight - height) / 2</code></pre>
+</figure>
+    <p>This is the frame around the options. The width comes from the style, as a fraction of the space
+    between the left and right margins. The height comes from the content: as tall as the grid of options,
+    plus padding. The frame is then centred between the margins, in both directions.</p>
+    <p>Inside it, a <code>Repeater</code> makes one box per option:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/ChoiceOverlay.qml#L39-L74">components/ChoiceOverlay.qml, lines 39–74</a></figcaption>
+<pre><code>        Repeater {
+            model: choiceModel
+            delegate: Rectangle {
+                readonly property var   optionStyle:    choiceFrame.style.option
+                readonly property color baseColor:      optionStyle.background.color
+                readonly property color borderColor:    optionStyle.border.color
+
+                id:     optionBox
+                width:  (choiceFrame.width - Theme.pixelRatio * (choiceFrame.gridStyle.padding.left + choiceFrame.gridStyle.padding.right) - choiceGrid.spacing * (choiceGrid.columns -1)) / choiceGrid.columns
+                height: Math.max(optionLabel.implicitHeight + Theme.pixelRatio * (optionStyle.padding.top + optionStyle.padding.bottom), optionStyle.min_height * Theme.pixelRatio)
+                radius: optionStyle.radius * Theme.pixelRatio
+                color:  Qt.rgba(baseColor.r, baseColor.g, baseColor.b, optionStyle.background.opacity)
+
+                border.width:   optionStyle.border.width * Theme.pixelRatio
+                border.color:   Qt.rgba(borderColor.r, borderColor.g, borderColor.b, optionStyle.border.opacity)
+
+                Label {
+                    id:                     optionLabel
+                    x:                      parent.optionStyle.padding.left * Theme.pixelRatio
+                    width:                  parent.width - Theme.pixelRatio * (parent.optionStyle.padding.left + parent.optionStyle.padding.right)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text:                   model.text
+                    wrapMode:               Text.WordWrap
+                    horizontalAlignment:    Text.AlignHCenter
+                    color:                  parent.optionStyle.text.color !== null ? parent.optionStyle.text.color : Theme.primaryColor
+                    font.pixelSize:         Theme.fontSizeSmall
+                }
+                MouseArea {
+                    id:             optionMouse
+                    anchors.fill:   parent
+                    onClicked:      choiceFrame.optionSelected(model.optionIndex)
+                }
+            }
+        }
+    }
+}</code></pre>
+</figure>
+    <p>All options get the same width: the inside of the frame, minus the gaps, divided by the number of
+    columns. The height of each option follows its own text, with <code>min_height</code> as the lower
+    limit. When a style leaves the text colour at <code>null</code>, the theme colour is used.</p>
+    <p>A tapped option reports <code>model.optionIndex</code>, which is its place in the original list in the
+    script. That is not always its place on the screen, because options with a false condition are left out.
+    <a href="variables.html#choices">Choices</a> shows how that list is made and what happens after the
+    tap.</p>
+
+    <div class="pager">
+      <a href="sprites.html">← Sprites and animation</a>
+      <a href="style-resolution.html">Styles →</a>
+    </div>
   </main>
 </div>
 <script src="../../assets/js/sitemap.js"></script>

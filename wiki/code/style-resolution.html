@@ -10,9 +10,268 @@
 <body>
 <div class="layout">
   <aside class="sidebar" data-wiki-tree></aside>
-  <main>
+  <main class="walkthrough">
+    <p class="byline">Written by Claude Opus 5.6</p>
     <h1>Styles</h1>
-    <div class="todo"><strong>TODO</strong> — this page has not been written yet.</div>
+    <p class="lede">The layers on screen expect a complete style, with every value present. The files an
+    author writes contain only a few. This chapter shows how the one becomes the other.</p>
+
+    <p class="files-line"><strong>Files:</strong> <code>GameEngine.js</code> (from
+    <code>resolveStyle()</code> to <code>loadStyleChain()</code>, and <code>loadDefaultStyles()</code>),
+    <code>engine_defaults/default_*.json</code>, <code>pages/GameScreen.qml</code></p>
+
+    <h2 id="three-categories">Three categories</h2>
+    <p>There is a style for the textbox, one for choices and one for the HUD. <code>GameScreen</code> keeps
+    two things for each: the finished style object and the id it was made from.</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L21-L24">pages/GameScreen.qml, lines 21–24</a></figcaption>
+<pre><code>property var    activeStyleIds:     ({ textbox: null, choice: null, hud: null })
+property var    textboxStyle:       ({})
+property var    choiceStyle:        ({})
+property var    hudStyle:           ({})</code></pre>
+</figure>
+    <p>The textbox and the choice overlay are bound to their style object, so assigning a new one redraws
+    them. The <code>hud</code> style is resolved, switched and saved in the same way, but no item on the
+    screen uses it.</p>
+
+    <h2 id="the-bottom-layer">The bottom layer</h2>
+    <p>For each category, the engine has one file in which every value is filled in. This is the one for the
+    textbox:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/engine_defaults/default_textbox.json#L1-L28">engine_defaults/default_textbox.json, lines 1–28</a></figcaption>
+<pre><code>{
+  "style": {
+    "position": "bottom",
+    "height": 0.25,
+    "margins": {
+      "left": 0,
+      "right": 0,
+      "top": 0,
+      "bottom": 0
+    },
+    "padding": {
+      "left": 24,
+      "right": 24,
+      "top": 24,
+      "bottom": 24
+    },
+    "background": {
+      "color": "#000000",
+      "opacity": 0.7
+    },
+    "border": {
+      "width": 0,
+      "color": "#000000",
+      "opacity": 1
+    },
+    "radius": 0
+  }
+}</code></pre>
+</figure>
+    <p>Every style is built on top of this file. That is why the QML never checks whether a value exists,
+    and why there are no default values in the QML itself. If you want to know which keys a style can have,
+    this is the place to look.</p>
+
+    <h2 id="resolvestyle">resolveStyle()</h2>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L358-L368">GameEngine.js, lines 358–368</a></figcaption>
+<pre><code>function resolveStyle(category, styleId) {                  //resolves loading a preconfigured style in a category (textbox, choice, hud, ...)
+    var engineDefault = loadJson(engineDefaultsPath + "/default_" + category + ".json")
+    if (!styleId) return mergeStyle({}, engineDefault.style)
+    var styleOverlay = loadStyleChain(category, styleId, [])
+    if (styleOverlay === null) {
+        console.warn("Style " + styleId + " could not be loaded")
+        console.warn("Falling back on engine default")
+        return mergeStyle({}, engineDefault.style)
+    }
+    return mergeStyle(engineDefault.style, styleOverlay)
+}</code></pre>
+</figure>
+    <p>There are three outcomes. Without a style id, the engine default is the answer. If the author's style
+    cannot be loaded, that is logged and the engine default is used as well. In the normal case, the
+    author's style is laid over the engine default.</p>
+
+    <h2 id="the-merge">The merge</h2>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L370-L393">GameEngine.js, lines 370–393</a></figcaption>
+<pre><code>function mergeStyle(base, override) {                       //merges styles together, so a preconfigured style can be based on another style
+    var result = {}
+    var key = null
+    for (key in base) {
+        result[key] = base[key]
+    }
+    for (key in override) {
+        if (isPlainObject(result[key]) &amp;&amp; isPlainObject(override[key])) {
+            result[key] = mergeStyle(result[key], override[key])
+        }
+        else {
+            result[key] = override[key]
+        }
+    }
+    return result
+}
+
+function isPlainObject(value) {                             //guard against recognizing null and arrays as objects
+    if (value !== null)
+        if (typeof value === "object")
+            if (Array.isArray(value) === false)
+                return true
+    return false
+}</code></pre>
+</figure>
+    <p>First everything from <code>base</code> is copied, then everything from <code>override</code>. When
+    both have an object under the same key, the function calls itself for that object. So a style with only
+    <code>background.color</code> keeps the <code>background.opacity</code> of the layer below. A plain
+    assignment would have replaced the whole <code>background</code>.</p>
+    <p>The result is always a new object, and the originals are not changed. The check in
+    <code>isPlainObject()</code> is there because JavaScript also calls <code>null</code> and arrays an
+    <code>"object"</code>. The text colour of a choice option, for instance, is <code>null</code> by
+    default.</p>
+    <p>In the sample game, this is <code>colorful_textbox.json</code>:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/game/assets/ui/textbox/colorful_textbox.json#L1-L8">qml/game/assets/ui/textbox/colorful_textbox.json, lines 1–8</a></figcaption>
+<pre><code>{
+    "style": {
+        "background": {
+            "color": "#3050C0",
+            "opacity": 0.7
+        }
+    }
+}</code></pre>
+</figure>
+    <p>After the merge, the textbox has this background colour and opacity, and the position, height,
+    margins, padding, border and radius of the engine default.</p>
+
+    <h2 id="styles-based-on-other-styles">Styles based on other styles</h2>
+    <p>A style file can name another one as its <code>base</code>. <code>loadStyleChain()</code> follows
+    that trail:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L395-L429">GameEngine.js, lines 395–429</a></figcaption>
+<pre><code>function loadStyleChain(category, styleId, visited) {
+    if ((styleId.indexOf(".") !== -1 ) || (styleId.indexOf("/") !== -1 ) || (styleId.indexOf("\\") !== -1 )) { // reject styles from other directories, quick and dirty protection against invalid inheritance
+        console.warn(styleId + " is not a valid filename.")
+        return null
+    }
+    if (visited.indexOf(styleId) !== -1) {
+        console.warn("circular style dependancy. " + visited.join(" -&gt; ") + " -&gt; " + styleId)
+        console.warn("returning null")
+        return null
+    } else {
+        visited.push(styleId)
+    }
+
+    var parsedStyleFile = {}
+    try {
+        parsedStyleFile = loadJson(gamePath + "/assets/ui/" + category + "/" + styleId + ".json")
+    }
+    catch(e) {
+        console.warn("Could not load " + gamePath + "/assets/ui/" + category + "/" + styleId + ".json")
+        console.warn(e)
+        return null
+    }
+
+    if (!isPlainObject(parsedStyleFile.style)) {
+        console.warn(styleId + " has no valid style block ...")
+        return null
+    }
+
+    if (parsedStyleFile.base) {
+        var parentStyle = loadStyleChain(category, parsedStyleFile.base, visited)   // load parent style first
+        if (parentStyle === null) return null                                       // broken dependancy fails the whole cycle
+        return mergeStyle(parentStyle, parsedStyleFile.style)                       // replace parent properties with new properties
+    }
+    return mergeStyle({}, parsedStyleFile.style)
+}</code></pre>
+</figure>
+    <p>The function calls itself for the parent before it does anything with its own values. The merging
+    therefore starts at the oldest ancestor and works its way back, and each child overrides its
+    parent.</p>
+    <p>It gives up, and returns <code>null</code>, in four situations:</p>
+    <ul>
+      <li>The id contains a dot or a slash. An id is only a name, so it cannot point to another folder.</li>
+      <li>The id is already in <code>visited</code>. Two styles that are based on each other would otherwise
+      go round for ever.</li>
+      <li>The file cannot be loaded, or has no <code>style</code> block.</li>
+      <li>The parent failed for one of these reasons. Half a style is not used.</li>
+    </ul>
+    <p>The engine default is not part of this chain. <code>resolveStyle()</code> adds it once, at the
+    end.</p>
+
+    <h2 id="at-the-start-of-a-game">At the start of a game</h2>
+    <p>An author can choose the starting styles in the manifest:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L83-L88">GameEngine.js, lines 83–88</a></figcaption>
+<pre><code>function loadDefaultStyles() {
+    var ds = (manifest &amp;&amp; manifest.default_styles) || {}
+    defaultStyles.textbox   = ds.textbox || null
+    defaultStyles.choice    = ds.choice || null
+    defaultStyles.hud       = ds.hud || null
+}</code></pre>
+</figure>
+    <p><code>resetSession()</code> resolves all three and remembers their ids:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L193-L199">pages/GameScreen.qml, lines 193–199</a></figcaption>
+<pre><code>Engine.loadDefaultStyles()
+textboxStyle        = Engine.resolveStyle("textbox", Engine.defaultStyles.textbox)
+choiceStyle         = Engine.resolveStyle("choice", Engine.defaultStyles.choice)
+hudStyle            = Engine.resolveStyle("hud", Engine.defaultStyles.hud)
+activeStyleIds      = { textbox: Engine.defaultStyles.textbox,
+                        choice: Engine.defaultStyles.choice,
+                        hud: Engine.defaultStyles.hud }</code></pre>
+</figure>
+    <p>A category that is not in the manifest is <code>null</code>, and gets the engine default.</p>
+
+    <h2 id="the-style-command">The style command</h2>
+    <p>During the story, a <code>style</code> command does the same for one category:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L303-L326">pages/GameScreen.qml, lines 303–326</a></figcaption>
+<pre><code>case "style":
+    var loadedStyle
+    try {
+        loadedStyle = Engine.resolveStyle(command.category, command.style)
+    } catch (e) {
+        console.warn("style command: could not load \"" + command.style + "\" for category \"" + command.category + "\", keeping current style")
+        processNext()
+        break
+    }
+    if (command.category === "textbox") {
+        textboxStyle            = loadedStyle
+        activeStyleIds.textbox  = command.style
+    }
+    else if (command.category === "choice") {
+        choiceStyle             = loadedStyle
+        activeStyleIds.choice   = command.style
+    }
+    else if (command.category === "hud") {
+        hudStyle            = loadedStyle
+        activeStyleIds.hud  = command.style
+    }
+    else console.warn("style command: unknown category \"" + command.category + "\"")
+    processNext()
+    break</code></pre>
+</figure>
+    <p>The new style is built from the bottom up again. It replaces the old one and does not add to it.</p>
+    <p>The <code>try</code> is for the category. A misspelled <code>style</code> is handled inside
+    <code>resolveStyle()</code> and ends with the engine default. A misspelled <code>category</code> asks for
+    an engine default file that does not exist, and that does throw an error. The command is then skipped
+    and nothing changes.</p>
+
+    <h2 id="in-a-save">In a save</h2>
+    <p>A save stores the ids and not the finished styles. When it is loaded, the three styles are resolved
+    again from their files:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L136-L139">pages/GameScreen.qml, lines 136–139</a></figcaption>
+<pre><code>activeStyleIds  = screenBlob.activeStyleIds
+textboxStyle    = Engine.resolveStyle("textbox", activeStyleIds.textbox)
+choiceStyle     = Engine.resolveStyle("choice", activeStyleIds.choice)
+hudStyle        = Engine.resolveStyle("hud", activeStyleIds.hud)</code></pre>
+</figure>
+    <p>If an update of the game changes the look of a style, existing saves show the new look.</p>
+
+    <div class="pager">
+      <a href="screen-layers.html">← Screen layers</a>
+      <a href="variables.html">Variables, conditions and choices →</a>
+    </div>
   </main>
 </div>
 <script src="../../assets/js/sitemap.js"></script>

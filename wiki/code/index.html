@@ -10,15 +10,19 @@
 <body>
 <div class="layout">
   <aside class="sidebar" data-wiki-tree></aside>
-  <main>
+  <main class="walkthrough">
+    <p class="byline">Written by Claude Opus 5.6</p>
     <h1>Code walkthrough</h1>
     <p class="lede">This walkthrough follows the engine in the order it runs: from launching the
     app, through the first scene, to saving a game. Open the code alongside and read along.</p>
 
     <p>It describes engine commit
-    <a href="https://github.com/ThijssjihT/VNgine/commit/2537d6d"><code>2537d6d</code></a>
-    (3 November 2026). Engine code lives under <code>qml/engine/</code>; the game itself lives under
+    <a href="https://github.com/ThijssjihT/VNgine/commit/6eedc78"><code>6eedc78</code></a>
+    (10 November 2026). Engine code lives under <code>qml/engine/</code>; the game itself lives under
     <code>qml/game/</code> and is covered in <a href="../authoring/index.html">Game authoring</a>.</p>
+
+    <p>All code in the chapters is copied from that commit. The line above each excerpt links to the
+    same lines on GitHub. Where lines are left out, the excerpt says how many.</p>
 
     <h2>Chapters</h2>
     <div data-cards-children="wiki/code/index.html"></div>
@@ -46,13 +50,17 @@
         <tr><td><code>pages/<wbr>SettingsPage.qml</code></td>
             <td><a href="settings.html">Settings</a></td></tr>
         <tr><td><code>GameEngine.js</code></td>
-            <td><a href="command-loop.html">Command loop</a>,
+            <td><a href="startup.html">Start-up</a>,
+            <a href="command-loop.html">Command loop</a>,
             <a href="sprites.html">Sprites</a>,
             <a href="style-resolution.html">Styles</a>,
             <a href="variables.html">Variables</a></td></tr>
         <tr><td><code>pages/<wbr>GameScreen.qml</code></td>
             <td><a href="startup.html">Start-up</a>,
             <a href="command-loop.html">Command loop</a>,
+            <a href="screen-layers.html">Screen layers</a>,
+            <a href="style-resolution.html">Styles</a>,
+            <a href="variables.html">Variables</a>,
             <a href="save-system.html">Save system</a></td></tr>
         <tr><td><code>components/<wbr>SpriteLayer.qml</code></td>
             <td><a href="sprites.html">Sprites</a></td></tr>

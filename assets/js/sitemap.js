@@ -44,26 +44,25 @@ window.SITE_MAP = {
       /* Follows the engine in the order it runs: launch, settings, the first scene, what that
          scene draws and how it is styled, then variables and choices, audio, and saving last
          because it touches everything. The file map on wiki/code/index.html says which page
-         covers which file.
-         status: "to be written" shows on the index cards until a page has content. */
+         covers which file. */
       children: [
-        { title: "Start-up and the page stack", path: "wiki/code/startup.html", status: "to be written",
+        { title: "Start-up and the page stack", path: "wiki/code/startup.html",
           blurb: "The game starts before the title page exists. Boot order, why GameScreen sits at the bottom of the stack, and the title page laid over it." },
-        { title: "Settings", path: "wiki/code/settings.html", status: "to be written",
+        { title: "Settings", path: "wiki/code/settings.html",
           blurb: "How the manifest becomes settings: the flat key scheme, LocalStorage, the bridge into the engine, and the settings page." },
-        { title: "The command loop", path: "wiki/code/command-loop.html", status: "to be written",
+        { title: "The command loop", path: "wiki/code/command-loop.html",
           blurb: "Loading a scene and running it: processNext(), blocking and non-blocking commands, labels and jumps, and the end of a scene." },
-        { title: "Sprites and animation", path: "wiki/code/sprites.html", status: "to be written",
+        { title: "Sprites and animation", path: "wiki/code/sprites.html",
           blurb: "From a sprite command to images on screen: the validation pipeline, the sprite layer, and one timer per animation." },
-        { title: "Screen layers", path: "wiki/code/screen-layers.html", status: "to be written",
+        { title: "Screen layers", path: "wiki/code/screen-layers.html",
           blurb: "Background, textbox and choice overlay, the typewriter, and scaling by Theme.pixelRatio." },
-        { title: "Styles", path: "wiki/code/style-resolution.html", status: "to be written",
+        { title: "Styles", path: "wiki/code/style-resolution.html",
           blurb: "Where textboxStyle comes from: engine defaults, base chains, the deep merge, and the style command." },
-        { title: "Variables, conditions and choices", path: "wiki/code/variables.html", status: "to be written",
+        { title: "Variables, conditions and choices", path: "wiki/code/variables.html",
           blurb: "set and effects, conditions, %name% interpolation, and choices: which options show and where they lead." },
-        { title: "Audio", path: "wiki/code/audio.html", status: "to be written",
+        { title: "Audio", path: "wiki/code/audio.html",
           blurb: "The AudioController singleton: a two-player music queue, the effect pool and the named loop pool." },
-        { title: "Save system", path: "wiki/code/save-system.html", status: "to be written",
+        { title: "Save system", path: "wiki/code/save-system.html",
           blurb: "Stage a save, pick a slot, commit it. The screen blob, thumbnails, and how loading rebuilds the screen and resumes." }
       ]
     },

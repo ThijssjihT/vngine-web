@@ -10,9 +10,395 @@
 <body>
 <div class="layout">
   <aside class="sidebar" data-wiki-tree></aside>
-  <main>
+  <main class="walkthrough">
+    <p class="byline">Written by Claude Opus 5.6</p>
     <h1>Audio</h1>
-    <div class="todo"><strong>TODO</strong> — this page has not been written yet.</div>
+    <p class="lede">Music has to fade from one track to the next, short effects have to play over each other,
+    and rain has to continue until somebody stops it. Each of the three has its own small mechanism inside
+    one component, <code>AudioController</code>.</p>
+
+    <p class="files-line"><strong>Files:</strong> <code>components/AudioController.qml</code>,
+    <code>components/SfxSlot.qml</code>, <code>components/LoopFXSlot.qml</code>,
+    <code>components/Constants.js</code>, <code>pages/GameScreen.qml</code></p>
+
+    <h2 id="three-kinds-of-sound">Three kinds of sound</h2>
+    <table>
+      <tr><th>Command</th><th>Volume channel</th><th>Players</th></tr>
+      <tr><td><code>audio_bg</code></td><td><code>music</code></td><td>2, for one queue of tracks</td></tr>
+      <tr><td><code>audio_fx</code></td><td><code>game_fx</code></td><td>4, without a name</td></tr>
+      <tr><td><code>audio_loop</code></td><td><code>looping_fx</code></td><td>4, each with an id</td></tr>
+    </table>
+    <p>The channel list in <code>Constants.js</code> has two more, <code>voice</code> and
+    <code>text_fx</code>. No command plays anything on them, and their sliders are hidden by default.</p>
+    <p><code>AudioController</code> is a singleton, so there is one for the whole app and it belongs to no
+    page. Music does not stop when the player opens the settings.</p>
+
+    <h2 id="volume">Volume</h2>
+    <p>How loud a sound is depends on two people: the player, who sets a slider, and the author, who can
+    give a <code>volume</code> in the script. They are multiplied:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/AudioController.qml#L217-L220">components/AudioController.qml, lines 217–220</a></figcaption>
+<pre><code>function effectiveVolume(channelKey, multiplier) {
+    var settingsVolume = Settings.get("audio_" + channelKey + "_value") / 100
+    return settingsVolume * (multiplier === undefined ? 1.0 : multiplier)
+}</code></pre>
+</figure>
+    <p>With the slider at 60 and <code>"volume": 0.5</code> in the script, the result is 0.3. The author's
+    number can therefore never make a sound louder than the player asked for, as long as it is not above
+    1.</p>
+
+    <h2 id="fading">Fading</h2>
+    <p>Everything that changes volume gradually goes through one function:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/AudioController.qml#L222-L233">components/AudioController.qml, lines 222–233</a></figcaption>
+<pre><code>function fadeVolume(animation, endVolume, duration, stopOnFinish) {
+    //First stop the running animation to get more predictable behaviour
+    //when we try to do 2 animations simultaniously
+    animation.stopOnFinish  = false
+    animation.stop()
+
+    //Set up the animation
+    animation.stopOnFinish  = !!stopOnFinish
+    animation.duration      = duration || 0
+    animation.to            = endVolume
+    animation.start()
+}</code></pre>
+</figure>
+    <p>Each player has its own animation, which belongs to that player only. This is one of the two for
+    music:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/AudioController.qml#L189-L199">components/AudioController.qml, lines 189–199</a></figcaption>
+<pre><code>//Having separate animation instead of general fadeIn, fadeOut
+//makes that we don't need live binding and thus to guard against overlap
+PropertyAnimation {
+    id:         fadeVolumeA
+    target:     bgMusic_a
+    property:   "volume"
+    property bool stopOnFinish: false
+    onStopped: {
+        if (stopOnFinish) bgMusic_a.stop()
+    }
+}</code></pre>
+</figure>
+    <p><code>stopOnFinish</code> makes one animation useful for two jobs. When fading out, the player should
+    stop once the sound is gone. When fading in, it should keep playing.</p>
+    <p>The first two lines of <code>fadeVolume()</code> are easy to misread. Stopping an animation also
+    triggers <code>onStopped</code>. If a fade-out were interrupted by a new fade-in, the old
+    <code>stopOnFinish</code> would stop the music at that moment. So it is set to <code>false</code>
+    first, and only gets its new value when the old animation is out of the way.</p>
+    <p>Without a duration, <code>duration || 0</code> makes it 0 and the volume changes at once.</p>
+
+    <h2 id="music">Music</h2>
+    <p>The commands arrive in <code>handleAudioBgAction()</code>, which calls a function for each action. The
+    most interesting one starts new music:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/AudioController.qml#L254-L273">components/AudioController.qml, lines 254–273</a></figcaption>
+<pre><code>function doSetMusic(tracks, loop, transition, fadeTime, volume, startIndex) {
+    if (tracks === undefined || tracks.length === 0) {
+        console.warn("setMusic: needs a non-empty \"tracks\" list")
+        return
+    }
+    musicQueue  = tracks
+    musicIndex  = (startIndex !== undefined &amp;&amp; startIndex &lt; tracks.length) ? startIndex : 0
+    musicLoop   = (loop !== false)
+    musicVolume = (volume !== undefined) ? volume : 1.0
+
+    var duration = (transition === "cut") ? 0 : (fadeTime !== undefined ? fadeTime : defaultFadeDuration)
+    var fadeOut  = bgTrackAActive ? fadeVolumeA : fadeVolumeB
+    var fadeIn   = bgTrackAActive ? fadeVolumeB : fadeVolumeA
+    var incoming = bgTrackAActive ? bgMusic_b : bgMusic_a
+
+    fadeVolume(fadeOut, 0, duration, true)
+    playQueueTrack(incoming, musicIndex)
+    fadeVolume(fadeIn, effectiveVolume(musicChannel, volume), duration, false)
+    bgTrackAActive = !bgTrackAActive
+}</code></pre>
+</figure>
+    <p>There are two music players, <code>bgMusic_a</code> and <code>bgMusic_b</code>, and
+    <code>bgTrackAActive</code> remembers whose turn it is. New music always starts on the other one. The
+    active player fades out while the new one fades in, and then they trade places. A
+    <code>"cut"</code> is the same procedure with a duration of 0.</p>
+
+    <h3 id="the-queue">The queue</h3>
+    <p><code>tracks</code> is a list, played in order on one and the same player:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/AudioController.qml#L235-L252">components/AudioController.qml, lines 235–252</a></figcaption>
+<pre><code>function playQueueTrack(element, index) {
+    element.loops   = (musicQueue.length === 1 &amp;&amp; musicLoop) ? Audio.Infinite : 1
+    element.source  = Engine.assetPath("audio/" + musicQueue[index])
+    element.play()
+}
+
+function advanceQueue(element) {
+    var active = bgTrackAActive ? bgMusic_a : bgMusic_b
+    if (element !== active || musicQueue.length === 0) return
+
+    var next = musicIndex + 1
+    if (next &gt;= musicQueue.length) {
+        if (!musicLoop) return
+        next = 0
+    }
+    musicIndex = next
+    playQueueTrack(element, next)
+}</code></pre>
+</figure>
+    <p>When a track has finished, the player reports <code>EndOfMedia</code> and calls
+    <code>advanceQueue()</code>. After the last track the queue starts again, unless <code>loop</code> is
+    <code>false</code>. The first line checks if the message comes from the active player, because the one
+    that is fading out may reach the end of its track as well.</p>
+    <p>A single looping track is a special case. The player then repeats it by itself with
+    <code>Audio.Infinite</code>, and <code>advanceQueue()</code> is not needed.</p>
+
+    <h3 id="the-other-actions">The other actions</h3>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/AudioController.qml#L275-L295">components/AudioController.qml, lines 275–295</a></figcaption>
+<pre><code>function doSetMusicVolume(multiplier, fadeTime) {
+    var fadeAnimationSelect = bgTrackAActive ? fadeVolumeA : fadeVolumeB
+    musicVolume = multiplier
+    fadeVolume(fadeAnimationSelect, effectiveVolume(musicChannel, multiplier), fadeTime, false)
+}
+
+function doStop(fadeTime) {
+    var fadeOut = bgTrackAActive ? fadeVolumeA : fadeVolumeB
+    musicQueue = []
+    fadeVolume(fadeOut, 0, fadeTime, true)
+}
+
+function doPause() {
+    var active = bgTrackAActive ? bgMusic_a : bgMusic_b
+    active.pause()
+}
+
+function doResume() {
+    var active = bgTrackAActive ? bgMusic_a : bgMusic_b
+    active.play()
+}</code></pre>
+</figure>
+    <p><code>stop</code> empties the queue immediately, even though the sound may still be fading. An empty
+    queue is how the rest of the code knows that there is no music.</p>
+
+    <h2 id="one-shot-effects">One-shot effects</h2>
+    <p>An effect is played and forgotten. Four players are ready for it, all of this type:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/SfxSlot.qml#L4-L13">components/SfxSlot.qml, lines 4–13</a></figcaption>
+<pre><code>Audio {
+    property bool busy: false
+
+    onStopped: busy = false
+    onError: {
+        console.warn("audio_sfx failed: " + errorString)
+        stop()
+        busy = false
+    }
+}</code></pre>
+</figure>
+    <p>It is a normal <code>Audio</code> element with one extra property. <code>busy</code> goes back to
+    <code>false</code> when the sound has finished or could not be played.</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/AudioController.qml#L43-L62">components/AudioController.qml, lines 43–62</a></figcaption>
+<pre><code>function playSfx(file, volume) {
+    if (file === undefined) {
+        console.warn("audio_fx: missing \"file\"")
+        return
+    }
+    for (var i = 0; i &lt; sfxPool.length; i++) {
+        var slot = sfxPool[i]
+        if (!slot.busy) {
+            slot.busy   = true
+            slot.volume = effectiveVolume(gamefxChannel, volume)
+            slot.source = Engine.assetPath("audio/" + file)
+            slot.play()
+            return
+        }
+    }
+    console.warn("audio_sfx: all " + sfxPool.length + " slots busy, skipping " + file)
+    console.warn("Please check for using sfx for music or other long files")
+    console.warn("or consider using audio_loop")
+    console.warn("You may add extra slots by modifying AudioController.qml")
+}</code></pre>
+</figure>
+    <p>The first free slot gets the job. If all four are busy, the effect is skipped with a warning.</p>
+
+    <h2 id="looping-effects">Looping effects</h2>
+    <p>A loop needs more: a name, so the script can stop it later, and a fade of its own. That is why
+    <code>LoopFXSlot</code> contains both a player and an animation:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/LoopFXSlot.qml#L4-L40">components/LoopFXSlot.qml, lines 4–40</a></figcaption>
+<pre><code>Item {
+    property bool   busy:       false
+    property string loopId:     ""
+    property string file:       ""
+    property real   baseVolume: 1.0
+
+    property alias  source:     audio.source
+    property alias  volume:     audio.volume
+    property alias  fader:      fade
+
+    function play() {
+        audio.play()
+    }
+
+    function stop() {
+        audio.stop()
+    }
+
+    Audio {
+        id:        audio
+        loops:     Audio.Infinite
+        onStopped: busy = false
+        onError: {
+            console.warn("looping_fx failed: " + errorString)
+            stop()
+            busy = false
+        }
+    }
+
+    PropertyAnimation {
+        id:         fade
+        target:     audio
+        property:   "volume"
+        property bool stopOnFinish: false
+        onStopped:  if (stopOnFinish) audio.stop()
+    }
+}</code></pre>
+</figure>
+    <p>The aliases let <code>AudioController</code> treat the slot as if it were the player itself.
+    <code>baseVolume</code> is the number from the script, kept separately so the volume can be worked out
+    again when the slider moves.</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/AudioController.qml#L95-L129">components/AudioController.qml, lines 95–129</a></figcaption>
+<pre><code>function playLoopFx(id, file, volume, fadeTime) {
+    if (file === undefined) {
+        console.warn("audio_loop: missing \"file\"")
+        return
+    }
+    if (id === undefined) {
+        console.warn("audio_loop: no id set for " + file)
+        return
+    }
+    var multiPlier  = (volume !== undefined) ? volume : 1.0
+    var slot        = findLoopSlot(id)
+
+    if (slot !== null &amp;&amp; slot.file === file) { //Loop is already running, adjust the volume
+        slot.baseVolume = multiPlier
+        fadeVolume(slot.fader, effectiveVolume(loopingfxChannel, multiPlier), fadeTime, false)
+        console.log("Loop is already running. Adjusting volume if necessary.")
+        return
+    }
+
+    if (slot === null) slot = findFreeLoopSlot()
+    if (slot === null) {
+        console.warn("audio_loop: all " + loopPool.length + " slots busy, skipping " + file)
+        console.warn("You may add extra slots by modifying AudioController.qml")
+        return
+    }
+
+    slot.busy       = true
+    slot.loopId     = id
+    slot.file       = file
+    slot.baseVolume = multiPlier
+    slot.source     = Engine.assetPath("audio/" + file)
+    slot.volume     = 0
+    slot.play()
+    fadeVolume(slot.fader, effectiveVolume(loopingfxChannel, multiPlier), fadeTime, false)
+}</code></pre>
+</figure>
+    <p>There are three possibilities when a loop starts:</p>
+    <ul>
+      <li>The id is already playing the same file. Only the volume changes, and the sound continues without
+      a break.</li>
+      <li>The id is playing something else. Its slot is used for the new file (see the note below).</li>
+      <li>The id is new. It gets the first free slot, or a warning if there is none.</li>
+    </ul>
+    <p>A loop starts at volume 0 and fades up, also when no <code>fadeTime</code> is given. In that case the
+    fade takes no time. Stopping is a fade to 0 with <code>stopOnFinish</code>, and the slot becomes free
+    once the player has stopped.</p>
+    <div class="note"><strong>Changing the file of a running loop.</strong> Giving a playing
+    <code>Audio</code> element a new <code>source</code> stops it first. That triggers
+    <code>onStopped</code> in the slot, which sets <code>busy</code> to <code>false</code> after
+    <code>playLoopFx()</code> had just set it to <code>true</code>. The new file plays, but the slot counts as
+    free, so <code>stop</code>, <code>stopAll</code> and a save do not find the loop. A script avoids this by
+    stopping the old loop first or by using another id.</div>
+
+    <h2 id="the-volume-sliders">The volume sliders</h2>
+    <p>When the player moves a slider, sounds that are already playing should follow:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/AudioController.qml#L21-L27">components/AudioController.qml, lines 21–27</a></figcaption>
+<pre><code>Connections {
+    target:  Settings
+    onSettingChanged: {
+        if (key === "audio_" + musicChannel + "_value") applyMusicVolume()
+        if (key === "audio_" + loopingfxChannel + "_value") applyLoopingFXVolume()
+    }
+}</code></pre>
+</figure>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/AudioController.qml#L211-L215">components/AudioController.qml, lines 211–215</a></figcaption>
+<pre><code>function applyMusicVolume() {
+    if (musicQueue.length === 0) return
+    var animation = bgTrackAActive ? fadeVolumeA : fadeVolumeB
+    fadeVolume(animation, effectiveVolume(musicChannel, musicVolume), 100, false)
+}</code></pre>
+</figure>
+    <p>The new volume is reached in a tenth of a second, which avoids clicks. Loops have a similar function.
+    One-shot effects do not: they get their volume when they start, and a new slider position counts for the
+    next effect.</p>
+
+    <h2 id="in-a-save">In a save</h2>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/AudioController.qml#L319-L341">components/AudioController.qml, lines 319–341</a></figcaption>
+<pre><code>function toBlob() {
+    var loops = []
+    for (var i = 0; i &lt; loopPool.length; i++) {
+        var s = loopPool[i]
+        if (s.busy) loops.push({ id: s.loopId, file: s.file, volume: s.baseVolume})
+    }
+    var music = (musicQueue.length === 0) ? null : { tracks: musicQueue, index: musicIndex, loop: musicLoop, volume: musicVolume }
+    return {
+        music: music,
+        loops: loops
+    }
+}
+
+function restoreFrom(blob) {
+    if (!blob) return
+    if (blob.music) {
+        var m = blob.music
+        doSetMusic(m.tracks, m.loop, "cut", 0, m.volume, m.index)
+    }
+    (blob.loops || []).forEach(function (l) {
+        playLoopFx(l.id, l.file, l.volume)
+    } )
+}</code></pre>
+</figure>
+    <p>For music, the save has the list of tracks, the current track, whether it loops and the volume. The
+    position within the track is not stored, so a loaded game starts that track from the beginning. For
+    each loop it stores the id, the file and the volume. One-shot effects are not saved.</p>
+    <p>Some details follow from what is and is not in the blob:</p>
+    <ul>
+      <li>There is no field for a pause. Music that was paused when the game was saved plays again after
+      loading.</li>
+      <li>A queue with <code>"loop": false</code> that has finished is silent but not empty. After loading,
+      its last track plays once more.</li>
+    </ul>
+    <p>Restoring uses the same functions as the script commands, with a <code>"cut"</code> for the
+    music.</p>
+
+    <h2 id="everything-off">Everything off</h2>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/AudioController.qml#L155-L158">components/AudioController.qml, lines 155–158</a></figcaption>
+<pre><code>function stopAll(fadeTime) {
+    stopAllLoopFx(fadeTime)
+    doStop(fadeTime)
+ }</code></pre>
+</figure>
+    <p>This fades out music and loops. It is called at the start of every session and at the end of a story.
+    Effects that are playing at that moment run to their end.</p>
+
+    <div class="pager">
+      <a href="variables.html">← Variables, conditions and choices</a>
+      <a href="save-system.html">Save system →</a>
+    </div>
   </main>
 </div>
 <script src="../../assets/js/sitemap.js"></script>

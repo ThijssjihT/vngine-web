@@ -10,9 +10,264 @@
 <body>
 <div class="layout">
   <aside class="sidebar" data-wiki-tree></aside>
-  <main>
+  <main class="walkthrough">
+    <p class="byline">Written by Claude Opus 5.6</p>
     <h1>Settings</h1>
-    <div class="todo"><strong>TODO</strong> — this page has not been written yet.</div>
+    <p class="lede">A setting starts as a constant in the engine or a few lines in the manifest, and can
+    then be changed by the player. <code>Settings.qml</code> brings the three together in one flat object,
+    and the rest of the engine only ever looks there.</p>
+
+    <p class="files-line"><strong>Files:</strong> <code>components/Settings.qml</code>,
+    <code>components/Constants.js</code>, <code>pages/SettingsPage.qml</code>,
+    <code>GameEngine.js</code></p>
+
+    <h2 id="defaults-first-then-the-database">Defaults first, then the database</h2>
+    <p>The window calls <code>initialize()</code> during boot, right after the manifest is loaded:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/Settings.qml#L17-L24">components/Settings.qml, lines 17–24</a></figcaption>
+<pre><code>function initialize() {
+    _db = LocalStorage.openDatabaseSync(
+                Constants.dbName, Constants.dbVersion,
+                Constants.dbDescription, Constants.dbSize)
+    _db.transaction(function(tx) {tx.executeSql("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT, type TEXT)")})
+    _applyManifest(Engine.manifest)
+    _loadFromDatabase()
+}</code></pre>
+</figure>
+    <p>The order of the last two lines is the whole idea. <code>_applyManifest()</code> fills
+    <code>_settings</code> with every setting and its default value. <code>_loadFromDatabase()</code> then
+    writes the player's own choices over them.</p>
+
+    <h2 id="from-manifest-to-flat-keys">From manifest to flat keys</h2>
+    <p>The manifest is nested: a toggle has a label and a default. In <code>_settings</code> each of those
+    becomes a key of its own. This is the part for toggles:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/Settings.qml#L89-L100">components/Settings.qml, lines 89–100</a></figcaption>
+<pre><code>//load optional and variable toggles
+_settings["numToggles"] = 0
+if (manifest.toggles) {
+    var toggles = Object.keys(manifest.toggles)
+    _settings["numToggles"] = toggles.length
+    toggles.forEach(function(toggle, index) {
+        _settings["toggle_key_" + index + "_key"]   = toggle
+        _settings["toggle_" + toggle + "_label"]    = manifest.toggles[toggle].label
+        _settings["toggle_" + toggle + "_value"]    = manifest.toggles[toggle].default
+        _keyIndex[toggle] = "toggle_" + toggle + "_value"
+    })
+}</code></pre>
+</figure>
+    <p>For the sample game, that turns this part of <code>game.json</code></p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/game/game.json#L29-L38">qml/game/game.json, lines 29–38</a></figcaption>
+<pre><code>"toggles": {
+    "adult_content": {
+        "label": "Adult content",
+        "default": true
+    },
+    "arachnophobia": {
+        "label": "Arachnophobia mode",
+        "default": false
+    }
+},</code></pre>
+</figure>
+    <p>into these entries:</p>
+    <table>
+      <tr><th>Key in <code>_settings</code></th><th>Value</th></tr>
+      <tr><td><code>numToggles</code></td><td><code>2</code></td></tr>
+      <tr><td><code>toggle_key_0_key</code></td><td><code>"adult_content"</code></td></tr>
+      <tr><td><code>toggle_adult_content_label</code></td><td><code>"Adult content"</code></td></tr>
+      <tr><td><code>toggle_adult_content_value</code></td><td><code>true</code></td></tr>
+      <tr><td><code>toggle_key_1_key</code></td><td><code>"arachnophobia"</code></td></tr>
+      <tr><td><code>toggle_arachnophobia_label</code></td><td><code>"Arachnophobia mode"</code></td></tr>
+      <tr><td><code>toggle_arachnophobia_value</code></td><td><code>false</code></td></tr>
+    </table>
+    <p>The numbered keys are there for the settings page. It can count to <code>numToggles</code>, look
+    up the name behind each number, and build the other keys from that name. Dropdowns, sliders, text
+    fields and languages follow the same pattern, with extra keys for the things they need:
+    <code>_options</code> for dropdowns and languages, and <code>_min</code>, <code>_max</code> and
+    <code>_stepsize</code> for sliders.</p>
+
+    <h3 id="audio-channels">Audio channels</h3>
+    <p>The channels work the other way round. The list is fixed in <code>Constants.js</code>:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/Constants.js#L13-L19">components/Constants.js, lines 13–19</a></figcaption>
+<pre><code>var audioChannels = [
+    { key: "music",      label: "Music",         defaultVolume: 80,  hidden: false },
+    { key: "voice",      label: "Voice",         defaultVolume: 100, hidden: true  },  // until voice is built
+    { key: "game_fx",    label: "Sound effects", defaultVolume: 80,  hidden: false },
+    { key: "looping_fx", label: "Ambience",      defaultVolume: 80,  hidden: false },
+    { key: "text_fx",    label: "Text sounds",   defaultVolume: 40,  hidden: true  }   // until text_fx is built
+]</code></pre>
+</figure>
+    <p>The manifest can only override parts of it:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/Settings.qml#L46-L60">components/Settings.qml, lines 46–60</a></figcaption>
+<pre><code>//load audio channels from manifest
+var overrideChannels = manifest.audio_channels || {}
+var visible = 0
+Constants.audioChannels.forEach(function(ch) {      //for every default channel
+    var override = overrideChannels[ch.key] || {}   //check if there are overrides
+    _settings["audio_" + ch.key + "_label"] = (override.label !== undefined) ? override.label : ch.label
+    _settings["audio_" + ch.key + "_value"] = (override["default"] !== undefined) ? override["default"] : ch.defaultVolume
+    var hidden = (override.hidden !== undefined) ? override.hidden : ch.hidden
+    if (!hidden) _settings["audio_channel_" + (visible++) + "_key"] = ch.key
+} )
+Object.keys(overrideChannels).forEach(function(key) {
+    var known = Constants.audioChannels.some(function(ch) { return ch.key === key })
+    if (!known) console.warn("game.json: unknown audio channel \"" + key + "\" ignored")
+})
+_settings["numChannels"] = visible</code></pre>
+</figure>
+    <p>Every channel gets its label and volume, hidden or not. Only the visible ones get a number, so a
+    hidden channel has no slider but still has a volume that the audio code can use. A channel name that
+    the engine does not know is reported and ignored.</p>
+
+    <h2 id="reading-a-setting">Reading a setting</h2>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/Settings.qml#L26-L33">components/Settings.qml, lines 26–33</a></figcaption>
+<pre><code>function get(key) {
+    if (_settings.hasOwnProperty(key))
+        return _settings[key]
+    if (_keyIndex.hasOwnProperty(key))
+        return _settings[_keyIndex[key]]
+    console.warn("Unknown setting: " + key)
+    return undefined
+}</code></pre>
+</figure>
+    <p>A story should not have to write <code>toggle_adult_content_value</code>. That is what
+    <code>_keyIndex</code> is for. It maps the plain name from the manifest to the full key, so
+    <code>get("adult_content")</code> works as well. Toggles, dropdowns, sliders and text fields have
+    such a short name. Audio channels and languages do not.</p>
+    <p>All short names share one list. If a toggle and a slider have the same name, the kind that was
+    loaded last gets it, in the order dropdowns, toggles, sliders, text fields.</p>
+
+    <h3 id="from-the-engine-script">From the engine script</h3>
+    <p><code>GameEngine.js</code> cannot import <code>Settings</code>. It calls the function it was given
+    during <a href="startup.html#boot-order">boot</a>:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L33-L37">GameEngine.js, lines 33–37</a></figcaption>
+<pre><code>function getSetting(key) {
+    if (settingsProvider) return settingsProvider(key)
+    console.warn ("Setting " + key + " requested before settings initialization")
+    return undefined
+}</code></pre>
+</figure>
+    <p>Conditions, <code>%name%</code> texts and the <code>from</code> block of <code>set</code> all go
+    through here. The value is looked up at that moment, so a setting the player changes halfway through
+    the story counts from the next time it is asked for.</p>
+
+    <h2 id="changing-a-setting">Changing a setting</h2>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/Settings.qml#L35-L39">components/Settings.qml, lines 35–39</a></figcaption>
+<pre><code>function set(key, value) {
+    _settings[key] = value
+    _db.transaction(function(tx) { tx.executeSql("INSERT OR REPLACE INTO settings (key, value, type) VALUES (?, ?, ?)", [key, JSON.stringify(value), typeof value])})
+    settingChanged(key, value)
+}</code></pre>
+</figure>
+    <p><code>set()</code> does three things: update the object, write to the database, and emit a signal.
+    There is no save button, because every change is stored immediately. The value goes in as JSON, so
+    <code>true</code>, <code>20</code> and <code>"Mister"</code> come back as the type they were:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/Settings.qml#L132-L142">components/Settings.qml, lines 132–142</a></figcaption>
+<pre><code>function _loadFromDatabase() {
+    _db.transaction(function(tx) {
+        var result = tx.executeSql("SELECT key, value, type FROM settings")
+        for (var i = 0; i &lt; result.rows.length; i++) {
+            var row = result.rows.item(i)
+            if (_settings.hasOwnProperty(row.key)) {
+                _settings[row.key] = JSON.parse(row.value)
+            }
+        }
+    })
+}</code></pre>
+</figure>
+    <p>A stored key is only used if the manifest or the constants still define it. When a game update drops
+    a setting, its old row stays in the database and is ignored.</p>
+
+    <h3 id="who-listens">Who listens</h3>
+    <p>Most code asks for a setting when it needs one. Two places have to react straight away, and they
+    listen for <code>settingChanged</code>. <code>GameScreen</code> passes on the text speed:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L29-L34">pages/GameScreen.qml, lines 29–34</a></figcaption>
+<pre><code>Connections {
+    target: Components.Settings
+    onSettingChanged: {
+        if (key === "scrollSpeed") typewriter.speed = value
+    }
+}</code></pre>
+</figure>
+    <p>The <a href="audio.html#the-volume-sliders">AudioController</a> does the same for the volume of
+    music and loops. The signal carries the full key, such as <code>audio_music_value</code>.</p>
+
+    <h2 id="the-settings-page">The settings page</h2>
+    <p><code>SettingsPage.qml</code> knows nothing about any particular game. It has one
+    <code>Repeater</code> per kind of setting, and the numbered keys tell it what to draw:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/SettingsPage.qml#L130-L142">pages/SettingsPage.qml, lines 130–142</a></figcaption>
+<pre><code>// ---- Toggles ----
+Repeater {
+    model: Components.Settings.get("numToggles")
+
+    TextSwitch {
+        property string toggleKey:  Components.Settings.get("toggle_key_" + index + "_key")
+
+        width:              parent.width
+        text:               Components.Settings.get("toggle_" + toggleKey + "_label")
+        checked:            Components.Settings.get("toggle_" + toggleKey + "_value")
+        onCheckedChanged:   Components.Settings.set("toggle_" + toggleKey + "_value", checked)
+    }
+}</code></pre>
+</figure>
+    <p>The control reads its first value with <code>get()</code> and writes every change back with
+    <code>set()</code>. A dropdown does the same, but stores the text of the chosen option instead of its
+    position. The headers above empty sections are hidden by looking at the same counts.</p>
+    <div class="note"><strong>Opening the page can already store values.</strong> A handler such as
+    <code>onCheckedChanged</code> also runs when a control receives its first value, if that differs from
+    the value the control started with. The setting is then written to the database without the player
+    touching it, and from that moment the stored value wins over the default in the manifest.</div>
+    <p>The Text section at the top is the only part that is written out by hand, because its settings
+    belong to the engine. <code>scrollSpeed</code> is stored as a number: 0 for slow, 1 for fast, 2 for
+    instant. The auto-advance switch and its delay are stored in the same way, but no other code reads
+    them, so they do not change how the game plays.</p>
+
+    <h2 id="revert-all-settings">Revert all settings</h2>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/components/Settings.qml#L144-L157">components/Settings.qml, lines 144–157</a></figcaption>
+<pre><code>function revertAll() {
+    _db.transaction(function(tx) {
+        tx.executeSql("DELETE FROM settings")
+    })
+
+    _settings = ({})
+    _keyIndex = ({})
+    _applyManifest(Engine.manifest)
+
+    var keys = Object.keys(_settings)
+    for (var i = 0; i &lt; keys.length; i++) {
+        settingChanged(keys[i], _settings[keys[i]])
+    }
+}</code></pre>
+</figure>
+    <p>This empties the table and builds the settings from the manifest again. The signal is then sent for
+    every key, so the volume and text speed change along. The controls on the page do not follow by
+    themselves: they read their value through a function call, and QML cannot see that the answer has
+    changed. The page solves that by replacing itself with a fresh copy:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/SettingsPage.qml#L21-L27">pages/SettingsPage.qml, lines 21–27</a></figcaption>
+<pre><code>MenuItem {
+    text:       qsTr("Revert all settings")
+    onClicked:  remorsePopup.execute(qsTr("Reverting settings"), function() {
+        Components.Settings.revertAll()
+        pageStack.replace(Qt.resolvedUrl("SettingsPage.qml"), {}, PageStackAction.Immediate)
+    })
+}</code></pre>
+</figure>
+
+    <div class="pager">
+      <a href="startup.html">← Start-up and the page stack</a>
+      <a href="command-loop.html">The command loop →</a>
+    </div>
   </main>
 </div>
 <script src="../../assets/js/sitemap.js"></script>

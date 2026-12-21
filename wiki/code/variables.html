@@ -10,9 +10,305 @@
 <body>
 <div class="layout">
   <aside class="sidebar" data-wiki-tree></aside>
-  <main>
+  <main class="walkthrough">
+    <p class="byline">Written by Claude Opus 5.6</p>
     <h1>Variables, conditions and choices</h1>
-    <div class="todo"><strong>TODO</strong> — this page has not been written yet.</div>
+    <p class="lede">Variables are the memory of a story. This chapter follows them from the manifest, through
+    <code>set</code> and conditions, to the choices that change them.</p>
+
+    <p class="files-line"><strong>Files:</strong> <code>GameEngine.js</code>,
+    <code>pages/GameScreen.qml</code></p>
+
+    <h2 id="starting-values">Starting values</h2>
+    <p>All variables are in one plain object, <code>variables</code>. It is filled at the start of every
+    session:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L58-L66">GameEngine.js, lines 58–66</a></figcaption>
+<pre><code>function initVariables() {
+    variables = {};
+    var defs = manifest.variables || {};        //a game with no variables will return an empty object, or else this would error.
+    for (var key in defs)
+        variables[key] = defs[key]["default"]
+    var saveLabelVariable = manifest.save_display_variable
+    if(saveLabelVariable &amp;&amp; !(saveLabelVariable in variables))
+        variables[saveLabelVariable] = "empty"
+}</code></pre>
+</figure>
+    <p>Only <code>default</code> is read. The <code>type</code> in the manifest has no effect. The last lines
+    make sure that the variable shown on save slots always exists. The sample game does not declare its
+    <code>chapter_title</code>, so there it starts as <code>"empty"</code>.</p>
+
+    <h2 id="changing-a-variable">Changing a variable</h2>
+    <p>The <code>set</code> command combines two functions:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L245-L248">pages/GameScreen.qml, lines 245–248</a></figcaption>
+<pre><code>case "set":
+    Engine.applySet(command.var, command.op, Engine.resolveSetValue(command))
+    processNext()
+    break</code></pre>
+</figure>
+    <p>The first finds out which value to use:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L504-L517">GameEngine.js, lines 504–517</a></figcaption>
+<pre><code>function resolveSetValue(cmd) {
+    if (cmd.from) {
+        if (cmd.from.var !== undefined) {
+            if (!variables.hasOwnProperty(cmd.from.var))
+                console.warn("set: unknown source variable: " + cmd.from.var)
+            return variables[cmd.from.var]
+        }
+        if (cmd.from.setting !== undefined) {
+            return getSetting(cmd.from.setting)
+        }
+        console.warn("set: unrecognised 'from' key" + JSON.stringify(cmd.from))
+    }
+    return cmd.value
+}</code></pre>
+</figure>
+    <p>The value can be written in the command or, with a <code>from</code> block, be copied from another
+    variable or a setting. The second function applies it:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L519-L532">GameEngine.js, lines 519–532</a></figcaption>
+<pre><code>function applySet(name, op, value) {
+    if (value === undefined) {
+        //debugging info: if something goes completely wrong here, it is probably
+        //because of wrong value. Please call this function not with cmd.value, but
+        // resolveSetValue(command) instead.
+        console.warn("applySet: undefined value for '" + name + "', op '" + op + "' — ignoring");
+        return;
+    }
+    if (op === "set")      variables[name] = value;
+    else if (op === "add") variables[name] = (variables[name] || 0) + value;
+    else if (op === "sub") variables[name] = (variables[name] || 0) - value;
+    else if (op === "mul") variables[name] = (variables[name] || 0) * value;
+    else console.warn("Unknown set op: " + op);
+}</code></pre>
+</figure>
+    <p>For arithmetic, a variable that does not exist counts as 0, because of <code>|| 0</code>. A
+    <code>set</code> on an unknown name creates the variable. If the value is <code>undefined</code>, for
+    instance because it was copied from something that does not exist, the command is ignored with a
+    warning and the variable keeps its old value.</p>
+
+    <h2 id="conditions">Conditions</h2>
+    <p>A condition is an object from the script. One function gives the answer for both
+    <code>jump_if</code> and choice options. It first looks up the current value:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L431-L452">GameEngine.js, lines 431–452</a></figcaption>
+<pre><code>function evaluateCondition(cond) {
+    if (!cond) return true
+    var actualValue
+    if (cond.var !== undefined) {
+        actualValue = variables[cond.var]
+    }
+    else if (cond.setting !== undefined) {
+        actualValue = getSetting(cond.setting)
+    }
+    else if (cond.flag !== undefined) {
+        actualValue = variables[cond.flag]
+        if (actualValue === undefined) actualValue = getSetting(cond.flag)
+    }
+    else {
+        console.warn("undefined condition: " + JSON.stringify(cond))
+        console.warn("treating as false")
+        return false
+    }
+    if (actualValue === undefined) {
+        console.warn("value to condition to is undefined. Please check the condition: " + JSON.stringify(cond))
+        return false
+    }</code></pre>
+</figure>
+    <p>No condition means true, so an option without one is always shown. <code>var</code> looks only at
+    variables and <code>setting</code> only at settings. <code>flag</code> tries the variable first and then
+    the setting. Whatever cannot be found is false, with a warning.</p>
+    <p>Then comes the comparison:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L454-L480">GameEngine.js, lines 454–480</a></figcaption>
+<pre><code>    if (cond.op === undefined) {
+        //if (actualValue) return true
+        return !!actualValue
+    }
+    if (cond.value === undefined) {
+        console.warn("no value to compare is set. Please check the condition: " + JSON.stringify(cond))
+        return false
+    }
+
+    switch (cond.op) {
+        case "==":
+            return actualValue === cond.value
+        case "!=":
+            return actualValue !== cond.value
+        case "&lt;":
+            return actualValue &lt; cond.value
+        case "&lt;=":
+            return actualValue &lt;= cond.value
+        case "&gt;":
+            return actualValue &gt; cond.value
+        case "&gt;=":
+            return actualValue &gt;= cond.value
+        default:
+            console.warn("Unknown condition op: " + cond.op)
+            return false
+    }
+}</code></pre>
+</figure>
+    <p>Without an <code>op</code>, the value itself is the answer. The two exclamation marks turn it into
+    <code>true</code> or <code>false</code>: 0, an empty text and <code>false</code> become
+    <code>false</code>. A <code>==</code> in a script is carried out as a strict comparison,
+    <code>===</code>, so the number 3 and the text <code>"3"</code> are different.</p>
+
+    <h2 id="variables-in-text">Variables in text</h2>
+    <p>Dialogue, speaker names and choice options go through this function before they are shown:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L534-L545">GameEngine.js, lines 534–545</a></figcaption>
+<pre><code>function interpolate(str) { //Every displayed string is routed through here, for string replacement
+    if (!str) return str
+    return str.replace(/%([A-Za-z_][A-Za-z0-9_]*)%/g, function(match, name) { //regex made by AI
+        if (variables.hasOwnProperty(name))
+            return variables[name];
+        var settingValue = getSetting(name)
+        if (settingValue !== undefined)
+            return settingValue
+        console.warn("Unknow variable in text: " + name);
+        return match;
+    });
+}</code></pre>
+</figure>
+    <p>The expression finds a name between two percent signs. For each one it looks for a variable, then for a
+    setting. If neither exists, the text is left as it was, percent signs included, so the mistake is easy to
+    spot on the screen.</p>
+    <p>The replacement happens once, at the moment the line is shown. A variable that changes later does not
+    change a line that is already there.</p>
+    <p>For dialogue there is one function in front of it:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L547-L562">GameEngine.js, lines 547–562</a></figcaption>
+<pre><code>function resolveText(cmd) {
+<span class="cut">⋯ 5 lines left out ⋯</span>
+    var raw;
+    if (cmd.text_key) {
+        console.log("TODO, text_key: " + cmd.text_key);
+        raw = "[" + cmd.text_key + "]";
+    } else {
+        raw = cmd.text || "";
+    }
+
+    return interpolate(raw);
+}</code></pre>
+</figure>
+    <p>With <code>text</code>, the line is used as it is. A <code>text_key</code> is not looked up anywhere: the
+    key itself appears between square brackets.</p>
+
+    <h2 id="choices">Choices</h2>
+    <p>A choice brings everything above together. This is the command in
+    <code>processNext()</code>:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L271-L286">pages/GameScreen.qml, lines 271–286</a></figcaption>
+<pre><code>case "choice":
+    Engine.activeChoice = command
+    choiceModel.clear()
+    command.options.forEach(function(option, index) {
+        if (Engine.evaluateCondition(option.condition)) {
+            choiceModel.append({ text: Engine.interpolate(option.text_key ? "[" + option.text_key + "]" : option.text || ""), optionIndex: index})
+        }
+    })
+    if (choiceModel.count === 0) {
+        console.warn("Choice with no visible options in " + Engine.currentScene + " on command " + Engine.cmdIndex + ", skipping")
+        Engine.activeChoice = null
+        processNext()
+        break
+    }
+    awaitingChoice = true
+    break</code></pre>
+</figure>
+    <p>Each option with a true condition is added to <code>choiceModel</code>, the list that the
+    <a href="screen-layers.html#the-choice-overlay">choice overlay</a> draws. Its number in the script goes
+    along as <code>optionIndex</code>. Without that number, the second box on the screen could be mistaken
+    for the second option in the script while the first one is hidden.</p>
+    <p>Setting <code>awaitingChoice</code> makes the overlay visible and switches off the normal tap. The
+    case does not call <code>processNext()</code>, so the story waits. If no option is left, the choice is
+    skipped, because the player would have no way out.</p>
+
+    <h3 id="after-the-tap">After the tap</h3>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/pages/GameScreen.qml#L56-L71">pages/GameScreen.qml, lines 56–71</a></figcaption>
+<pre><code>function choiceTearDown() {
+    awaitingChoice = false
+    choiceModel.clear()
+    Engine.activeChoice = null
+}
+
+function selectChoice(optionIndex) {
+    unsavedProgress = true
+    var selectedOption = Engine.activeChoice.options[optionIndex]
+    console.log("selected option " + optionIndex + ": " + JSON.stringify(selectedOption))
+    // don't delete this console.log. It is important for debugging typos in option branching.
+    choiceTearDown()
+    Engine.applyEffects(selectedOption.effects)
+    applyJump(selectedOption)
+    processNext()
+}</code></pre>
+</figure>
+    <p>The order matters here:</p>
+    <ol>
+      <li>The chosen option is looked up while <code>activeChoice</code> still exists.</li>
+      <li><code>choiceTearDown()</code> removes the menu.</li>
+      <li>The effects are applied, so the story already has the new values at the place it jumps to.</li>
+      <li><code>applyJump()</code> goes to the <code>label</code> or <code>scene</code> of the option. It is
+      the same function that <a href="command-loop.html#labels-and-jumps">jump</a> uses. An option without
+      either continues with the next command.</li>
+      <li>The story runs again.</li>
+    </ol>
+    <p>Effects use the same two functions as <code>set</code>, so everything that works there works here:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/engine/GameEngine.js#L482-L487">GameEngine.js, lines 482–487</a></figcaption>
+<pre><code>function applyEffects(effects) {
+    if (!effects) return;
+    effects.forEach(function(effect) {
+        applySet(effect.var, effect.op, resolveSetValue(effect))
+    })
+}</code></pre>
+</figure>
+
+    <h2 id="all-of-it-in-the-sample-game">All of it in the sample game</h2>
+    <p>The sample story has a choice that depends on the variable <code>panic</code>. This is how it is
+    set up:</p>
+<figure class="code">
+<figcaption><a href="https://github.com/ThijssjihT/VNgine/blob/6eedc784636ade761e70f0058623deab9d759d69/qml/game/script/scene_0001.json#L130-L154">qml/game/script/scene_0001.json, lines 130–154</a></figcaption>
+<pre><code>        { "cmd": "set", "var": "panic", "op": "add", "value": 6 },
+
+{ "label": "start_panicing", "cmd": "label" },
+
+        {
+            "cmd": "choice",
+            "options": [
+                {
+                    "text": "Don't panic",
+                    "condition": { "var": "panic", "op": "&lt;", "value": 3 },
+                    "label": "dont_panic"
+                },
+                {
+                    "text": "Panic",
+                    "condition": null,
+                    "effects": [{ "var": "panic", "op": "sub", "value": 1 }],
+                    "label": "label_panic"
+                },
+                {
+                    "text": "Panic hard",
+                    "condition": null,
+                    "effects": [{ "var": "panic", "op": "sub", "value": 1 }]
+                }
+            ]
+        },</code></pre>
+</figure>
+    <p>The manifest starts <code>panic</code> at 1, and the <code>set</code> makes it 7. "Don't panic" needs a
+    value below 3, so the first time only the two other options are visible. Both take 1 off. One jumps to
+    <code>label_panic</code> and the other has no target and simply continues, but both roads lead back to
+    <code>start_panicing</code>. After five rounds <code>panic</code> is 2, the condition is true, and the way
+    out appears at the top of the menu.</p>
+
+    <div class="pager">
+      <a href="style-resolution.html">← Styles</a>
+      <a href="audio.html">Audio →</a>
+    </div>
   </main>
 </div>
 <script src="../../assets/js/sitemap.js"></script>
