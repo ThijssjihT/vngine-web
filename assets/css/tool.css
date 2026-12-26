@@ -84,6 +84,8 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .btn.primary { border-color: var(--accent-dim); color: var(--accent); }
 .btn-row { display: flex; gap: .6rem; flex-wrap: wrap; margin: .8rem 0; align-items: center; }
 .btn-row .note { font-size: .82rem; color: var(--fg-faint); }
+/* site.css draws a .note as a box. In the tools it is a few words beside something else. */
+span.note { border: 0; background: none; padding: 0; margin: 0; }
 
 .check { display: flex; align-items: center; gap: .5rem; font-size: .9rem; color: var(--fg-dim); }
 
@@ -457,12 +459,13 @@ textarea:focus { outline: none; border-color: var(--accent-dim); }
 .cmd-body.three      { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .cmd-body.four       { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .cmd-body.target     { grid-template-columns: 12rem minmax(0, 1fr); }
+.cmd-body.target.with-scene { grid-template-columns: 8.5rem repeat(2, minmax(0, 1fr)); }
 .cmd-body.one        { grid-template-columns: minmax(0, 1fr); }
 .cmd-body.auto       { grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); }
 
 @media (max-width: 700px) {
   .cmd-body, .cmd-body.say, .cmd-body.two, .cmd-body.three,
-  .cmd-body.four, .cmd-body.auto, .cmd-body.target { grid-template-columns: minmax(0, 1fr); }
+  .cmd-body.four, .cmd-body.auto, .cmd-body.target, .cmd-body.target.with-scene { grid-template-columns: minmax(0, 1fr); }
   .cmd-body { margin-left: 0; }
 }
 
@@ -743,6 +746,7 @@ textarea:focus { outline: none; border-color: var(--accent-dim); }
   padding: .6rem .75rem .75rem;
   margin: 1rem 0;
 }
+.rd-fork.cond { display: block; }   /* .cond is also the condition editor, which is a grid */
 .rd-fork-head {
   display: flex;
   align-items: baseline;

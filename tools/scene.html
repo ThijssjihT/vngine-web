@@ -37,24 +37,23 @@
           <button type="button" class="btn" id="resetBtn">Start over</button>
         </div>
         <div class="dropzone" id="dropZone">…or drop a <code>scene_NNNN.json</code> here</div>
-        <p class="hint">Commands and keys this generator does not model are kept exactly as they
-        were and written back out, so an unfamiliar file survives a round trip.</p>
+        <p class="hint">What you do not change goes back into the file exactly as it was. That
+        includes every <code>comment</code>, and commands and keys that the engine does not know.</p>
         <div class="field" style="margin-top:.9rem;">
           <label for="sceneId">Scene id</label>
           <input type="text" id="sceneId" value="scene_0001" spellcheck="false">
         </div>
-        <p class="hint">Saved as <code id="pathHint">script/scene_0001.json</code>. The engine loads
-        a scene by <em>file name</em> and never reads the <code>id</code> field, so the two must
-        match by hand — the id is documentation.</p>
+        <p class="hint">Saved as <code id="pathHint">script/scene_0001.json</code>. The engine finds
+        a scene by its <em>file name</em>, so keep the two the same.</p>
       </fieldset>
 
       <fieldset>
         <legend>Context</legend>
         <p class="hint">Optional — everything works without it. These files are only read to sharpen
-        the checks, and nothing is uploaded anywhere: they are read in your browser. The manifest
-        fills the variable and setting name lists and lets the tool warn about names your game never
-        declares. Other scene files let it check that a <code>jump</code> to another scene actually
-        goes somewhere.</p>
+        the checks, and nothing is uploaded anywhere: they are read in your browser. With your
+        <code>game.json</code> the tool can check every variable and setting: a game does not start if
+        a scene uses one that is not declared there. With your other scenes it can check the scenes
+        and labels you jump to.</p>
         <div class="btn-row">
           <label class="btn" for="manifestInput">Load game.json…</label>
           <input type="file" id="manifestInput" accept=".json,application/json" hidden>
@@ -94,9 +93,11 @@
         itself contains a colon), and with <code>//</code> for a comment the tool throws away.</p>
         <p class="hint">Lines starting with <code>@</code> are commands:
         <code>@label name</code>, <code>@jump name</code>, <code>@scene scene_0002</code>,
-        <code>@bg bg/room.png</code>, <code>@sprite liisa liisaBlink.json center</code>,
-        <code>@remove liisa</code>, <code>@set panic add 6</code>,
+        <code>@scene scene_0002 label</code>, <code>@bg room.png</code>,
+        <code>@sprite liisa liisaBlink.json center</code>, <code>@remove liisa</code>,
+        <code>@set panic 6</code>, <code>@set panic add 6</code>,
         <code>@style textbox colorful_textbox</code>, <code>@wait 500</code>, <code>@end</code>.
+        For a sprite that is already on screen you can leave out the file or the position.
         Choices and conditional jumps are not in the shorthand — build those in the form, where the
         label lists and condition editors are.</p>
         <textarea id="pasteBox" rows="6" spellcheck="false"
@@ -165,7 +166,8 @@
 <datalist id="dlScene"></datalist>
 <datalist id="dlSpeaker"></datalist>
 <datalist id="dlSprite"></datalist>
-<datalist id="dlLoop"></datalist>
+<datalist id="dlAmbience"></datalist>
+<datalist id="dlTargetLabel"></datalist>
 
 <script src="../assets/js/sitemap.js"></script>
 <script src="../assets/js/nav.js"></script>
@@ -199,17 +201,34 @@
     s = str(s).replace(/\s+/g, " ").trim();
     return s.length > n ? s.slice(0, n - 1) + "…" : s;
   }
-  function takeExtras(src, known) {
-    var out = {};
-    Object.keys(src).forEach(function (k) { if (known.indexOf(k) === -1) out[k] = src[k]; });
+  function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+
+  /*
+     Nothing from a loaded file may get lost. So every part of the form that came out of a
+     file (a command, an option, an effect, a condition) remembers two things: the JSON it
+     was read from (file), and what the form would write for it right after loading (made).
+     When it is written again, only what you changed since then is different. All the rest
+     goes back exactly as it was: comments, keys nobody knows, missing keys, and the order.
+  */
+  function remember(entry, file, to) {
+    entry._loaded = { file: file, made: to(entry) };
+    return entry;
+  }
+  function keep(now, entry) {
+    if (!entry._loaded) return now;
+    var file = entry._loaded.file, made = entry._loaded.made, out = {};
+    Object.keys(file).forEach(function (k) {
+      if (same(now[k], made[k])) out[k] = file[k];
+      else if (k in now)         out[k] = now[k];
+    });
+    Object.keys(now).forEach(function (k) {
+      if (!(k in file) && !same(now[k], made[k])) out[k] = now[k];
+    });
     return out;
   }
-  function withExtras(o, entry) {
-    if (entry._extra) Object.keys(entry._extra).forEach(function (k) {
-      if (!(k in o)) o[k] = entry._extra[k];
-    });
-    return o;
-  }
+  /* Command numbers count from 1, like the engine does in its messages. */
+  function no(i) { return "#" + (i + 1); }
+
   function vtypeOf(v) {
     if (typeof v === "boolean") return "bool";
     if (typeof v === "number")  return "number";
@@ -249,8 +268,12 @@
     i.addEventListener("input", function () { oninput(i.value, i); });
     return i;
   }
+  /* A value that is not in the list is shown as itself, instead of as the first option. */
   function select(options, value, onchange) {
     var s = elt("select");
+    value = String(value);
+    if (!options.some(function (o) { return o[0] === value; }))
+      options = [[value, value === "" ? "(none)" : value + " (unknown)"]].concat(options);
     options.forEach(function (o) {
       var op = elt("option");
       op.value = o[0];
@@ -258,7 +281,6 @@
       s.appendChild(op);
     });
     s.value = value;
-    if (s.value !== String(value) && options.length) s.value = options[0][0];
     s.addEventListener("change", function () { onchange(s.value, s); });
     return s;
   }
@@ -282,108 +304,77 @@
 
   var sceneId = "scene_0001";
   var cmds    = [];
-  var extras  = {};          /* top-level scene keys we do not model */
-  var manifest = null;       /* { name, vars:{}, settings:{}, entry } */
-  var siblings = Object.create(null);   /* sceneId -> { labels: [], file: "" } */
+  var sceneFile = {};        /* the loaded file, for keep() */
+  var openedAs  = "";        /* the name of that file, without .json */
+  var manifest = null;       /* see readManifest() */
+  var siblings = Object.create(null);   /* sceneId -> { commands: [], labels: { name: index } } */
   var selected = -1;
   var compact  = false;
 
   /* ---------------------------------------------------------- audio helpers */
   /*
-     audio_bg and audio_loop both take an `action`, and the action decides which
-     other keys mean anything — mirroring handleAudioBgAction() and
-     handleAudioLoopAction() in AudioController.qml. AUDIO_KEYS lists those keys
-     per action, in the order they are written out. A key the loaded action does
-     not read goes to _extra untouched, so a round trip never loses it and the
-     "kept" notice still reports it.
+     audio_music and audio_ambience both take an `action`, and the action decides which
+     other keys mean anything, as in handleAudioMusicAction() and
+     handleAudioAmbienceAction() in AudioController.qml. AUDIO_KEYS lists those keys
+     per action, in the order they are written out.
 
      The editor stores every value as a string, with "" meaning "leave the key
      out of the file". That keeps a missing key and a zero apart, which matters
-     here: a missing fadeTime and fadeTime 0 are both instant, but only one of
-     them was written by the author.
+     here: without a fade_duration the engine uses its default, and 0 is instant.
   */
   var AUDIO_KEYS = {
-    audio_bg: {
-      setMusic:  ["tracks", "loop", "transition", "fadeTime", "volume"],
-      setVolume: ["volume", "fadeTime"],
-      stop:      ["fadeTime"],
-      pause:     [],
-      resume:    []
+    audio_music: {
+      play:       ["tracks", "loop", "volume", "fade_duration"],
+      set_volume: ["volume", "fade_duration"],
+      stop:       ["fade_duration"],
+      pause:      [],
+      resume:     []
     },
-    audio_fx: {
-      "":        ["file", "volume"]
+    audio_sfx: {
+      "":         ["file", "volume"]
     },
-    audio_loop: {
-      start:     ["id", "file", "volume", "fadeTime"],
-      stop:      ["id", "fadeTime"],
-      stopAll:   ["fadeTime"]
+    audio_ambience: {
+      play:       ["id", "file", "volume", "fade_duration"],
+      set_volume: ["id", "volume", "fade_duration"],
+      stop:       ["id", "fade_duration"],
+      stop_all:   ["fade_duration"]
     }
   };
 
-  /* The channel each command reads its volume slider from. These names are
-     fixed in AudioController.qml, not taken from the manifest. */
-  var AUDIO_CHANNEL = { audio_bg: "music", audio_fx: "game_fx", audio_loop: "looping_fx" };
+  /* The channel each command reads its volume slider from. */
+  var AUDIO_CHANNEL = { audio_music: "music", audio_sfx: "sfx", audio_ambience: "ambience" };
+
+  var FADES = window.AUDIO_FADE_DURATIONS;
 
   function audioUsed(cmdName, action) {
     var table = AUDIO_KEYS[cmdName];
     return Object.prototype.hasOwnProperty.call(table, action) ? table[action] : [];
   }
 
-  /* Reads the keys `used` from a loaded command into string fields. A value of a
-     type the engine cannot use stays out of `known`, so takeExtras keeps it. */
-  function audioFrom(cmdName, c, action) {
-    var used  = audioUsed(cmdName, action);
-    var e     = { cmd: cmdName, action: action, tracks: "", loop: "", transition: "",
-                  fadeTime: "", volume: "", id: "", file: "" };
-    var known = ["cmd", "action"];
-    used.forEach(function (k) {
-      var v = c[k];
-      if (v === undefined) { known.push(k); return; }
-      if (k === "tracks" && Array.isArray(v) &&
-          v.every(function (t) { return typeof t === "string"; })) {
-        e.tracks = v.join("\n");
-        known.push(k);
-      } else if (k === "tracks" && typeof v === "string") {
-        /* a bare string would be indexed character by character by the engine */
-        e.tracks = v;
-        e._note  = "Loaded with <code>tracks</code> as a single string and rewritten as a " +
-          "list. The engine indexes <code>tracks</code> like an array, so a string plays " +
-          "one letter of the path at a time.";
-        known.push(k);
-      } else if ((k === "fadeTime" || k === "volume") && typeof v === "number") {
-        e[k] = String(v);
-        known.push(k);
-      } else if (k === "loop" && typeof v === "boolean") {
-        e.loop = String(v);
-        known.push(k);
-      } else if ((k === "transition" || k === "id" || k === "file") && typeof v === "string") {
-        e[k] = v;
-        known.push(k);
-      }
-    });
-    e._extra = takeExtras(c, known);
-    return e;
+  function audioFrom(c) {
+    return { cmd: c.cmd, action: str(c.action),
+             tracks: Array.isArray(c.tracks) ? c.tracks.join("\n") : str(c.tracks),
+             loop: str(c.loop), volume: str(c.volume), fade_duration: str(c.fade_duration),
+             id: str(c.id), file: str(c.file) };
   }
 
-  /* Writes only the keys the current action reads. tracks is always written for
-     setMusic — an empty list is still the right shape, and the notices flag it. */
+  /* Writes only the keys the current action reads. */
   function audioTo(e) {
     var o = { cmd: e.cmd };
-    if (e.cmd !== "audio_fx" && e.action !== "") o.action = e.action;
-    audioUsed(e.cmd, e.cmd === "audio_fx" ? "" : e.action).forEach(function (k) {
+    if (e.action !== "") o.action = e.action;
+    audioUsed(e.cmd, e.action).forEach(function (k) {
       if (k === "tracks") {
-        if (e.tracks.trim() || !(e._extra && e._extra.tracks !== undefined))
-          o.tracks = audioTracks(e);
-      } else if (k === "fadeTime" || k === "volume") {
+        o.tracks = audioTracks(e);
+      } else if (k === "fade_duration" || k === "volume") {
         var n = parseFloat(e[k]);
-        if (e[k] !== "" && !isNaN(n)) o[k] = n;
+        if (!isNaN(n)) o[k] = n;
       } else if (k === "loop") {
         if (e.loop !== "") o.loop = e.loop === "true";
       } else if (e[k] !== "") {
         o[k] = e[k];
       }
     });
-    return withExtras(o, e);
+    return keep(o, e);
   }
 
   function audioTracks(e) {
@@ -391,13 +382,9 @@
                    .filter(function (t) { return t !== ""; });
   }
 
-  /* The action picker. An action the engine does not know is shown as itself
-     rather than silently snapping to the first option. */
-  function audioActionPicker(e, labels) {
-    var opts = labels.slice();
-    var listed = opts.some(function (o) { return o[0] === e.action; });
-    if (!listed) opts.unshift([e.action, e.action === "" ? "(no action)" : e.action + " (unknown)"]);
-    return cell("action", select(opts, e.action, function (v) { e.action = v; redraw(); }));
+  function audioActionPicker(e) {
+    var names = Object.keys(AUDIO_KEYS[e.cmd]).map(function (a) { return [a, a]; });
+    return cell("action", select(names, e.action, function (v) { e.action = v; redraw(); }));
   }
 
   /* A number cell whose blank means "leave it out". */
@@ -407,7 +394,10 @@
   }
 
   function audioVolumeCell(e) {
-    return audioNumber(e, "volume", "volume, 0–1", "1", 1, 0.05);
+    return audioNumber(e, "volume", "volume, 0–1", e.action === "set_volume" ? "" : "1", 1, 0.05);
+  }
+  function audioFadeCell(e, standard) {
+    return audioNumber(e, "fade_duration", "fade_duration, ms", String(standard), undefined, 100);
   }
 
   /* --------------------------------------------------------- command specs */
@@ -428,14 +418,13 @@
           speaker: c.speaker === null || c.speaker === undefined ? "" : String(c.speaker),
           text: str(c.text),
           text_key: str(c.text_key),
-          _mode: c.text_key ? "key" : "text",
-          _extra: takeExtras(c, ["cmd", "speaker", "text", "text_key"])
+          _mode: c.text_key ? "key" : "text"
         };
       },
       to: function (e) {
         var o = { cmd: "say", speaker: e.speaker.trim() ? e.speaker : null };
         if (e._mode === "key") o.text_key = e.text_key; else o.text = e.text;
-        return withExtras(o, e);
+        return keep(o, e);
       },
       summary: function (e) {
         var who = e.speaker.trim() ? e.speaker : "narration";
@@ -460,70 +449,74 @@
 
     bg: {
       title: "bg", group: "stage", impl: true,
-      make: function () { return { cmd: "bg", image: "", transition: "" }; },
+      make: function () { return { cmd: "bg", file: "", transition: "" }; },
       from: function (c) {
-        return { cmd: "bg", image: str(c.image), transition: str(c.transition),
-                 _extra: takeExtras(c, ["cmd", "image", "transition"]) };
+        /* an empty file takes the background away, a missing one is a mistake: keep them apart */
+        return { cmd: "bg", file: c.file === undefined ? undefined : str(c.file), transition: str(c.transition) };
       },
       to: function (e) {
-        var o = { cmd: "bg", image: e.image };
+        var o = { cmd: "bg", file: e.file };
         if (e.transition) o.transition = e.transition;
-        return withExtras(o, e);
+        return keep(o, e);
       },
-      summary: function (e) { return e.image || "(no image)"; },
+      summary: function (e) { return e.file || "(no background)"; },
       body: function (e, box) {
         box.className = "cmd-body two";
-        box.appendChild(cell("image, relative to assets/", input(e.image,
-          function (v) { e.image = v; touch(); }, { spell: false, placeholder: "bg/forest_day.png" })));
+        box.appendChild(cell("file, relative to assets/bg/", input(e.file,
+          function (v) { e.file = v; touch(); }, { spell: false, placeholder: "forest_day.png" })));
         box.appendChild(cell("transition", select(
           [["", "cut (default)"], ["fade", "fade"], ["slide", "slide"], ["cut", "cut"]],
-          e.transition, function (v) { e.transition = v; touch(); })));
-        if (e.transition) note(box, "Transitions are not implemented — the engine swaps the " +
-          "background instantly and ignores this key.", true);
+          e.transition, function (v) { e.transition = v; redraw(); })));
+        if (e.transition) note(box, "Planned: the engine does not do transitions yet. It shows the " +
+          "new background at once.", true);
       }
     },
 
     sprite: {
       title: "sprite", group: "stage", impl: true,
-      make: function () { return { cmd: "sprite", id: "", image: "", position: "center" }; },
+      make: function () { return { cmd: "sprite", id: "", file: "", position: "center" }; },
       from: function (c) {
-        return { cmd: "sprite", id: str(c.id), image: str(c.image), position: str(c.position),
-                 _extra: takeExtras(c, ["cmd", "id", "image", "position"]) };
+        /* blank means "no such key" here, so an empty text in the file shows as "" */
+        function shown(v) { return v === "" ? "\"\"" : str(v); }
+        return { cmd: "sprite", id: str(c.id), file: shown(c.file), position: shown(c.position) };
       },
       to: function (e) {
-        return withExtras({ cmd: "sprite", id: e.id, image: e.image, position: e.position }, e);
+        var o = { cmd: "sprite", id: e.id };
+        if (e.file.trim())     o.file = e.file;
+        if (e.position.trim()) o.position = e.position;
+        return keep(o, e);
       },
-      summary: function (e) { return (e.id || "?") + " → " + (e.image || "?") + " @ " + (e.position || "center"); },
+      summary: function (e) {
+        return (e.id || "?") + " → " + (e.file || "same picture") + " @ " + (e.position || "same position");
+      },
       body: function (e, box) {
         box.className = "cmd-body three";
         box.appendChild(cell("id", input(e.id, function (v) { e.id = v; touch(); },
-          { spell: false, placeholder: "liisa" })));
-        box.appendChild(cell("image", input(e.image, function (v) { e.image = v; touch(); },
-          { spell: false, placeholder: "liisaBlink.json" })));
+          { spell: false, list: "dlSprite", placeholder: "liisa" })));
+        box.appendChild(cell("file, in assets/sprites/", input(e.file, function (v) { e.file = v; touch(); },
+          { spell: false, placeholder: "blank = no change" })));
         box.appendChild(cell("position", input(e.position, function (v) { e.position = v; touch(); },
-          { spell: false, placeholder: "left | center | right | 60%,100%" })));
-        note(box, "<code>image</code> is a plain picture (<code>.png</code>, <code>.jpg</code>, " +
+          { spell: false, placeholder: "blank = no change" })));
+        note(box, "<code>file</code> is a picture (<code>.png</code>, <code>.jpg</code>, " +
           "<code>.jpeg</code>) or an animated sprite object (<code>.json</code>, made with the " +
-          "<a href=\"sprite-object.html\">sprite object editor</a>). The engine puts " +
-          "<code>assets/sprites/</code> in front itself, so <code>liisaBlink.json</code> means " +
-          "<code>assets/sprites/liisaBlink.json</code>. A sprite object starts all of its " +
+          "<a href=\"sprite-object.html\">sprite object editor</a>), for example " +
+          "<code>liisaBlink.json</code>. A sprite object starts all of its " +
           "animations as soon as it is shown; this command has no way to pick one.");
-        note(box, "Re-using an id replaces that sprite instead of adding a second one. " +
-          "A pair like <code>60%,100%</code> places the sprite by hand: the first number is where its " +
-          "horizontal centre goes (percent of the screen width), the second where its <em>bottom " +
-          "edge</em> goes (percent of the screen height). <code>100%</code> stands it on the bottom " +
-          "of the screen; <code>0</code> puts it entirely above the screen.");
+        note(box, "<code>position</code> is <code>left</code>, <code>center</code>, " +
+          "<code>right</code>, or a pair like <code>60%,100%</code>: the first number is where the " +
+          "horizontal centre of the sprite goes (percent of the screen width), the second where its " +
+          "<em>bottom edge</em> goes (percent of the screen height). <code>100%</code> stands it on " +
+          "the bottom of the screen; <code>0%</code> puts it entirely above the screen.");
+        note(box, "An id that is already on screen changes that sprite instead of adding a second " +
+          "one. Leave <code>file</code> or <code>position</code> blank to keep what it has.");
       }
     },
 
     sprite_remove: {
       title: "sprite_remove", group: "stage", impl: true,
       make: function () { return { cmd: "sprite_remove", id: "" }; },
-      from: function (c) {
-        return { cmd: "sprite_remove", id: str(c.id),
-                 _extra: takeExtras(c, ["cmd", "id"]) };
-      },
-      to: function (e) { return withExtras({ cmd: "sprite_remove", id: e.id }, e); },
+      from: function (c) { return { cmd: "sprite_remove", id: str(c.id) }; },
+      to: function (e) { return keep({ cmd: "sprite_remove", id: e.id }, e); },
       summary: function (e) { return e.id || "(no id)"; },
       body: function (e, box) {
         box.className = "cmd-body one";
@@ -534,54 +527,18 @@
 
     set: {
       title: "set", group: "logic", impl: true,
-      make: function () {
-        return { cmd: "set", "var": "", op: "set", _src: "value", value: 0, _vtype: "number", from: { "var": "", setting: "" } };
-      },
-      from: function (c) {
-        var e = { cmd: "set", "var": str(c["var"]), op: str(c.op) || "set",
-                  _src: "value", value: c.value, _vtype: vtypeOf(c.value),
-                  from: { "var": "", setting: "" },
-                  _extra: takeExtras(c, ["cmd", "var", "op", "value", "from", "from_setting"]) };
-        if (T.isPlainObject(c.from)) {
-          if (c.from["var"] !== undefined)     { e._src = "var";     e.from["var"] = str(c.from["var"]); }
-          else if (c.from.setting !== undefined) { e._src = "setting"; e.from.setting = str(c.from.setting); }
-        } else if (c.from_setting !== undefined) {
-          /* the shape the design document uses; the engine reads `from`. */
-          e._src = "setting"; e.from.setting = str(c.from_setting); e._converted = true;
-        }
-        if (e.value === undefined) { e.value = 0; e._vtype = "number"; }
-        return e;
-      },
-      to: function (e) {
-        var o = { cmd: "set", "var": e["var"], op: e.op };
-        if (e._src === "value") o.value = e.value;
-        else { var f = {}; f[e._src] = e.from[e._src]; o.from = f; }
-        return withExtras(o, e);
-      },
+      make: function () { var e = setFrom({ value: 0 }); e.cmd = "set"; return e; },
+      from: function (c) { var e = setFrom(c); e.cmd = "set"; return e; },
+      to: function (e) { return keep(setTo({ cmd: "set" }, e), e); },
       summary: function (e) {
         var rhs = e._src === "value" ? JSON.stringify(e.value) : e._src + " " + e.from[e._src];
-        return (e["var"] || "?") + " " + e.op + " " + rhs;
+        return (e["var"] || "?") + " " + (e.op || "=") + " " + rhs;
       },
       body: function (e, box) {
         box.className = "cmd-body auto";
-        box.appendChild(cell("variable", input(e["var"], function (v) { e["var"] = v; touch(); },
-          { spell: false, list: "dlVar" })));
-        box.appendChild(cell("op", select([["set", "set"], ["add", "add"], ["sub", "sub"], ["mul", "mul"]],
-          e.op, function (v) { e.op = v; touch(); })));
-        box.appendChild(cell("value from", select(
-          [["value", "a literal"], ["var", "another variable"], ["setting", "a setting"]],
-          e._src, function (v) { e._src = v; redraw(); })));
-        if (e._src === "value") {
-          box.appendChild(typedValue(e, "value", "_vtype"));
-        } else {
-          box.appendChild(cell(e._src === "var" ? "source variable" : "source setting",
-            input(e.from[e._src], function (v) { e.from[e._src] = v; touch(); },
-              { spell: false, list: e._src === "var" ? "dlVar" : "dlSetting" })));
-        }
+        setFields(e, box);
         if (e.op === "mul") note(box, "A variable that was never given a value counts as 0 here, " +
           "so multiplying an unset variable gives 0, not the value you multiplied by.");
-        if (e._converted) note(box, "Loaded as <code>from_setting</code> and rewritten as " +
-          "<code>\"from\": { \"setting\": … }</code>, which is the shape the engine actually reads.", true);
       }
     },
 
@@ -589,23 +546,24 @@
       title: "label", group: "flow", impl: true,
       make: function () { return { cmd: "label", label: "" }; },
       from: function (c) {
-        return { cmd: "label", label: str(c.label), _extra: takeExtras(c, ["cmd", "label"]) };
+        return { cmd: "label", label: str(c.label) };
       },
-      to: function (e) { return withExtras({ cmd: "label", label: e.label }, e); },
+      to: function (e) { return keep({ cmd: "label", label: e.label }, e); },
       summary: function (e) { return e.label || "(unnamed)"; },
       body: function (e, box) {
         box.className = "cmd-body one";
         box.appendChild(cell("name", input(e.label, function (v) { e.label = v; touch(); },
           { spell: false, placeholder: "dont_panic" })));
-        note(box, "Labels are indexed per scene, so only a jump inside this same file can reach it.");
+        note(box, "A label name can be used once per scene. Another scene can go here too, with a " +
+          "<code>jump</code> that has both <code>scene</code> and <code>label</code>.");
       }
     },
 
     jump: {
       title: "jump", group: "flow", impl: true,
-      make: function () { return { cmd: "jump", _t: { kind: "label", name: "" } }; },
-      from: function (c) { return { cmd: "jump", _t: targetFrom(c), _extra: extrasForTarget(c, ["cmd"]) }; },
-      to: function (e) { return withExtras(targetTo({ cmd: "jump" }, e._t), e); },
+      make: function () { return { cmd: "jump", _t: toLabel("") }; },
+      from: function (c) { return { cmd: "jump", _t: targetFrom(c) }; },
+      to: function (e) { return keep(targetTo({ cmd: "jump" }, e._t), e); },
       summary: function (e) { return targetText(e._t); },
       body: function (e, box) { targetBody(e, box); }
     },
@@ -613,17 +571,16 @@
     jump_if: {
       title: "jump_if", group: "flow", impl: true,
       make: function () {
-        return { cmd: "jump_if", condition: newCondition(), _t: { kind: "label", name: "" } };
+        return { cmd: "jump_if", condition: newCondition(), _t: toLabel("") };
       },
       from: function (c) {
-        return { cmd: "jump_if", condition: condFrom(c.condition), _t: targetFrom(c),
-                 _extra: extrasForTarget(c, ["cmd", "condition"]) };
+        return { cmd: "jump_if", condition: condFrom(c.condition), _t: targetFrom(c) };
       },
       to: function (e) {
         var o = { cmd: "jump_if" };
         var c = condTo(e.condition);
         if (c) o.condition = c;
-        return withExtras(targetTo(o, e._t), e);
+        return keep(targetTo(o, e._t), e);
       },
       summary: function (e) { return condText(e.condition) + " → " + targetText(e._t); },
       body: function (e, box) {
@@ -643,12 +600,11 @@
       from: function (c) {
         return {
           cmd: "choice",
-          options: (Array.isArray(c.options) ? c.options : []).map(optionFrom),
-          _extra: takeExtras(c, ["cmd", "options"])
+          options: (c.options || []).map(optionFrom)
         };
       },
       to: function (e) {
-        return withExtras({ cmd: "choice", options: e.options.map(optionTo) }, e);
+        return keep({ cmd: "choice", options: e.options.map(optionTo) }, e);
       },
       summary: function (e) {
         return e.options.length + (e.options.length === 1 ? " option" : " options") + ": " +
@@ -675,74 +631,46 @@
       title: "style", group: "stage", impl: true,
       make: function () { return { cmd: "style", category: "textbox", style: "" }; },
       from: function (c) {
-        return { cmd: "style", category: str(c.category) || "textbox", style: str(c.style),
-                 _extra: takeExtras(c, ["cmd", "category", "style"]) };
+        return { cmd: "style", category: str(c.category), style: str(c.style) };
       },
       to: function (e) {
-        return withExtras({ cmd: "style", category: e.category, style: e.style }, e);
+        return keep({ cmd: "style", category: e.category, style: e.style }, e);
       },
-      summary: function (e) { return e.category + " → " + (e.style || "(none)"); },
+      summary: function (e) { return (e.category || "?") + " → " + (e.style || "engine default"); },
       body: function (e, box) {
         box.className = "cmd-body two";
         box.appendChild(cell("category", select(
           [["textbox", "textbox"], ["choice", "choice"], ["hud", "hud"]],
           e.category, function (v) { e.category = v; redraw(); })));
         box.appendChild(cell("style id", input(e.style, function (v) { e.style = v; touch(); },
-          { spell: false, placeholder: "colorful_textbox" })));
-        note(box, "Resolved from <code>assets/ui/" + esc(e.category) + "/&lt;id&gt;.json</code> " +
-          "against the engine default — it replaces the active style rather than layering onto it.");
+          { spell: false, placeholder: "blank = engine default" })));
+        note(box, "Loads <code>assets/ui/" + esc(e.category || "&lt;category&gt;") + "/&lt;style id&gt;.json</code>. " +
+          "It replaces the style that was active; what the file leaves out comes from the engine default.");
       }
     },
 
-    audio_bg: {
-      title: "audio_bg", group: "audio", impl: true,
-      make: function () { return audioFrom("audio_bg", {}, "setMusic"); },
-      from: function (c) {
-        if (c.action === undefined && c.file !== undefined) {
-          /* the shape older drafts of the design document used, and this
-             generator wrote: a single `file`, or null to stop */
-          var old = takeExtras(c, ["file"]);
-          old.action = c.file === null ? "stop" : "setMusic";
-          if (c.file !== null) old.tracks = [str(c.file)];
-          var e = audioFrom("audio_bg", old, old.action);
-          e._note = "Loaded in the old <code>\"file\"</code> shape and rewritten as " +
-            (c.file === null ? "<code>\"action\": \"stop\"</code>"
-                             : "<code>\"action\": \"setMusic\"</code> with a one-track list") +
-            ". The engine has no case for <code>file</code> without an action.";
-          return e;
-        }
-        return audioFrom("audio_bg", c, str(c.action));
-      },
+    audio_music: {
+      title: "audio_music", group: "audio", impl: true,
+      make: function () { return audioFrom({ cmd: "audio_music", action: "play" }); },
+      from: audioFrom,
       to: audioTo,
       summary: function (e) {
-        if (e.action === "setMusic") {
-          var t = audioTracks(e);
-          return "setMusic — " + (t.length ? t.join(", ") : "(no tracks)");
-        }
-        if (e.action === "setVolume") return "setVolume → " + (e.volume || "?");
+        if (e.action === "play") return "play — " + (audioTracks(e).join(", ") || "(no tracks)");
+        if (e.action === "set_volume") return "set_volume → " + (e.volume || "?");
         return e.action || "(no action)";
       },
       body: function (e, box) {
         box.className = "cmd-body auto";
-        box.appendChild(audioActionPicker(e, [["setMusic", "setMusic"], ["setVolume", "setVolume"],
-          ["stop", "stop"], ["pause", "pause"], ["resume", "resume"]]));
-        var used = audioUsed("audio_bg", e.action);
+        box.appendChild(audioActionPicker(e));
+        var used = audioUsed("audio_music", e.action);
 
         if (used.indexOf("loop") !== -1)
           box.appendChild(cell("loop", select([["", "yes (default)"], ["true", "yes"], ["false", "no"]],
             e.loop, function (v) { e.loop = v; touch(); })));
-        if (used.indexOf("transition") !== -1) {
-          var tr = [["", "crossfade (default)"], ["crossfade", "crossfade"], ["cut", "cut"]];
-          if (e.transition && e.transition !== "crossfade" && e.transition !== "cut")
-            tr.push([e.transition, e.transition + " (= crossfade)"]);
-          box.appendChild(cell("transition", select(tr, e.transition,
-            function (v) { e.transition = v; redraw(); })));
-        }
-        if (used.indexOf("fadeTime") !== -1)
-          box.appendChild(audioNumber(e, "fadeTime", "fadeTime, ms",
-            e.action === "setMusic" ? "800" : "0", undefined, 100));
         if (used.indexOf("volume") !== -1)
           box.appendChild(audioVolumeCell(e));
+        if (used.indexOf("fade_duration") !== -1)
+          box.appendChild(audioFadeCell(e, e.action === "play" ? FADES.musicCrossfade : FADES.musicFade));
         if (used.indexOf("tracks") !== -1) {
           var t = area(e.tracks, function (v) { e.tracks = v; touch(); }, 2);
           t.spellcheck = false;
@@ -750,25 +678,24 @@
           box.appendChild(cell("tracks — one per line, relative to assets/audio/", t, "span"));
         }
 
-        if (e.action === "setMusic") note(box, "Plays the tracks back to back and, unless loop " +
-          "is off, starts again from the top. A crossfade fades the old music out and the new in " +
-          "over fadeTime (800 ms if left out); <code>cut</code> swaps at once and ignores " +
-          "fadeTime. volume multiplies the player's Music slider.");
-        else if (e.action === "setVolume") note(box, "Fades the music to volume — a multiplier " +
-          "on the player's Music slider — over fadeTime, or at once if fadeTime is left out.");
-        else if (e.action === "stop") note(box, "Fades the music out over fadeTime and clears " +
-          "the track list. Instant if fadeTime is left out.");
+        if (e.action === "play") note(box, "Plays the tracks one after the other and, unless loop " +
+          "is off, starts again from the top. The old music fades out while the new music fades in. " +
+          "If the same tracks are already playing they do not start again: only the volume changes, " +
+          "to 1 if volume is blank. volume multiplies the player's Music slider.");
+        else if (e.action === "set_volume") note(box, "Fades the music to this volume, which " +
+          "multiplies the player's Music slider.");
+        else if (e.action === "stop") note(box, "Fades the music out and forgets the tracks.");
         else if (e.action === "pause") note(box, "Pauses the current track where it is, " +
           "without a fade. <code>resume</code> carries on from the same spot.");
         else if (e.action === "resume") note(box, "Carries on with a paused track, without a fade.");
-        if (e._note) note(box, e._note, true);
+        fadeNote(e, box);
       }
     },
 
-    audio_fx: {
-      title: "audio_fx", group: "audio", impl: true,
-      make: function () { return audioFrom("audio_fx", {}, ""); },
-      from: function (c) { return audioFrom("audio_fx", c, ""); },
+    audio_sfx: {
+      title: "audio_sfx", group: "audio", impl: true,
+      make: function () { return audioFrom({ cmd: "audio_sfx" }); },
+      from: function (c) { var e = audioFrom(c); e.action = ""; return e; },
       to: audioTo,
       summary: function (e) { return (e.file || "(no file)") + (e.volume !== "" ? " @ " + e.volume : ""); },
       body: function (e, box) {
@@ -776,122 +703,103 @@
         box.appendChild(cell("file, relative to assets/audio/", input(e.file,
           function (v) { e.file = v; touch(); }, { spell: false, placeholder: "sfx/boink.ogg" })));
         box.appendChild(audioVolumeCell(e));
-        note(box, "A one-shot sound on the game_fx channel; volume multiplies the player's " +
-          "slider for it. Up to four play at once and a fifth is skipped with a warning in the " +
-          "log, so anything long or repeating belongs in <code>audio_loop</code>.");
-        if (e._note) note(box, e._note, true);
+        note(box, "Plays a sound once. volume multiplies the player's Sound effects slider. Up to " +
+          "four play at once and a fifth is skipped, so anything long or repeating belongs in " +
+          "<code>audio_ambience</code>.");
       }
     },
 
-    /* A load-time alias only. audio_sfx is the name this generator and the
-       design document used before the engine settled on audio_fx; it is not in
-       CMD_ORDER, so it never shows in the palette, and the entry it returns is an
-       audio_fx, so nothing downstream ever sees this spec again. */
-    audio_sfx: {
-      title: "audio_sfx", group: "audio", impl: true,
-      make: function () { return SPECS.audio_fx.make(); },
-      from: function (c) {
-        var e = audioFrom("audio_fx", takeExtras(c, ["cmd", "channel"]), "");
-        e._note = "Loaded as <code>audio_sfx</code> and rewritten as <code>audio_fx</code>, " +
-          "the name the engine runs" + (c.channel !== undefined ? ". Its <code>channel</code> " +
-          "key was dropped — <code>audio_fx</code> always plays on game_fx" : "") + ".";
-        return e;
-      }
-    },
-
-    audio_loop: {
-      title: "audio_loop", group: "audio", impl: true,
-      make: function () { return audioFrom("audio_loop", {}, "start"); },
-      from: function (c) { return audioFrom("audio_loop", c, str(c.action)); },
+    audio_ambience: {
+      title: "audio_ambience", group: "audio", impl: true,
+      make: function () { return audioFrom({ cmd: "audio_ambience", action: "play" }); },
+      from: audioFrom,
       to: audioTo,
       summary: function (e) {
-        if (e.action === "start") return "start " + (e.id || "?") + " — " + (e.file || "(no file)");
-        if (e.action === "stop")  return "stop " + (e.id || "?");
+        if (e.action === "play") return "play " + (e.id || "?") + " — " + (e.file || "(no file)");
+        if (e.action === "set_volume") return "set_volume " + (e.id || "?") + " → " + (e.volume || "?");
+        if (e.action === "stop") return "stop " + (e.id || "?");
         return e.action || "(no action)";
       },
       body: function (e, box) {
         box.className = "cmd-body auto";
-        box.appendChild(audioActionPicker(e, [["start", "start"], ["stop", "stop"], ["stopAll", "stopAll"]]));
-        var used = audioUsed("audio_loop", e.action);
+        box.appendChild(audioActionPicker(e));
+        var used = audioUsed("audio_ambience", e.action);
         if (used.indexOf("id") !== -1)
           box.appendChild(cell("id", input(e.id, function (v) { e.id = v; touch(); },
-            { spell: false, list: "dlLoop", placeholder: "rain" })));
+            { spell: false, list: "dlAmbience", placeholder: "rain" })));
         if (used.indexOf("volume") !== -1)
           box.appendChild(audioVolumeCell(e));
-        if (used.indexOf("fadeTime") !== -1)
-          box.appendChild(audioNumber(e, "fadeTime", "fadeTime, ms", "0", undefined, 100));
+        if (used.indexOf("fade_duration") !== -1)
+          box.appendChild(audioFadeCell(e, FADES.musicFade));
         if (used.indexOf("file") !== -1)
           box.appendChild(cell("file, relative to assets/audio/", input(e.file,
             function (v) { e.file = v; touch(); }, { spell: false, placeholder: "sfx/rain.ogg" }), "span"));
 
-        if (e.action === "start") note(box, "Loops the file until it is stopped, fading in over " +
-          "fadeTime (instant if left out), on the looping_fx channel. Starting an id that is " +
-          "already playing the same file only changes its volume; a different file replaces it. " +
-          "Up to four loops at once.");
-        else if (e.action === "stop") note(box, "Fades out the loop with this id. Instant if " +
-          "fadeTime is left out.");
-        else if (e.action === "stopAll") note(box, "Fades out every running loop. Instant if " +
-          "fadeTime is left out.");
+        if (e.action === "play") note(box, "Fades in the sound and repeats it until you stop it. " +
+          "If this id is already playing the same file it does not start again: only the volume " +
+          "changes, to 1 if volume is blank. A different file replaces it. Up to four at once. " +
+          "volume multiplies the player's Ambience slider.");
+        else if (e.action === "set_volume") note(box, "Fades the sound with this id to this volume, " +
+          "which multiplies the player's Ambience slider.");
+        else if (e.action === "stop") note(box, "Fades out the sound with this id.");
+        else if (e.action === "stop_all") note(box, "Fades out all ambience.");
+        fadeNote(e, box);
       }
     },
 
     audio_voice: {
       title: "audio_voice", group: "audio", impl: false,
       make: function () { return { cmd: "audio_voice", file: "" }; },
-      from: function (c) {
-        return { cmd: "audio_voice", file: str(c.file), _extra: takeExtras(c, ["cmd", "file"]) };
-      },
-      to: function (e) { return withExtras({ cmd: "audio_voice", file: e.file }, e); },
+      from: function (c) { return { cmd: "audio_voice", file: str(c.file) }; },
+      to: function (e) { return keep({ cmd: "audio_voice", file: e.file }, e); },
       summary: function (e) { return e.file || "(no file)"; },
       body: function (e, box) {
         box.className = "cmd-body one";
-        box.appendChild(cell("file", input(e.file, function (v) { e.file = v; touch(); },
-          { spell: false, placeholder: "voice/liisa_0001.ogg" })));
-        note(box, "Planned. The voice channel is designed but not built, and this command's " +
-          "shape is a placeholder that may still change.", true);
+        box.appendChild(cell("file, relative to assets/audio/", input(e.file,
+          function (v) { e.file = v; touch(); }, { spell: false, placeholder: "voice/liisa_0001.ogg" })));
+        plannedNote(box);
       }
     },
 
-    show_hud: {
-      title: "show_hud", group: "stage", impl: false,
-      make: function () { return { cmd: "show_hud", "var": "", visible: true }; },
-      from: function (c) {
-        return { cmd: "show_hud", "var": str(c["var"]), visible: c.visible !== false,
-                 _extra: takeExtras(c, ["cmd", "var", "visible"]) };
-      },
-      to: function (e) {
-        return withExtras({ cmd: "show_hud", "var": e["var"], visible: !!e.visible }, e);
-      },
+    hud: {
+      title: "hud", group: "stage", impl: false,
+      make: function () { return { cmd: "hud", "var": "", visible: true }; },
+      from: function (c) { return { cmd: "hud", "var": str(c["var"]), visible: c.visible !== false }; },
+      to: function (e) { return keep({ cmd: "hud", "var": e["var"], visible: e.visible }, e); },
       summary: function (e) { return (e["var"] || "?") + (e.visible ? " — shown" : " — hidden"); },
       body: function (e, box) {
         box.className = "cmd-body two";
         box.appendChild(cell("variable", input(e["var"], function (v) { e["var"] = v; touch(); },
           { spell: false, list: "dlAny" })));
         box.appendChild(cell("visible", select([["true", "show"], ["false", "hide"]],
-          String(!!e.visible), function (v) { e.visible = v === "true"; touch(); })));
+          e.visible, function (v) { e.visible = v === "true"; touch(); })));
+        plannedNote(box);
       }
     },
 
     wait: {
       title: "wait", group: "flow", impl: false,
-      make: function () { return { cmd: "wait", ms: 500 }; },
-      from: function (c) {
-        return { cmd: "wait", ms: num(c.ms, 500), _extra: takeExtras(c, ["cmd", "ms"]) };
+      make: function () { return { cmd: "wait", duration: "500" }; },
+      from: function (c) { return { cmd: "wait", duration: str(c.duration) }; },
+      to: function (e) {
+        var o = { cmd: "wait" }, n = parseFloat(e.duration);
+        if (!isNaN(n)) o.duration = n;
+        return keep(o, e);
       },
-      to: function (e) { return withExtras({ cmd: "wait", ms: e.ms }, e); },
-      summary: function (e) { return e.ms + " ms"; },
+      summary: function (e) { return (e.duration || "?") + " ms"; },
       body: function (e, box) {
         box.className = "cmd-body one";
-        box.appendChild(cell("milliseconds", input(e.ms, function (v) { e.ms = num(v, 0); touch(); },
+        box.appendChild(cell("duration, ms", input(e.duration, function (v) { e.duration = v; touch(); },
           { type: "number", min: 0, step: 50 })));
+        plannedNote(box);
       }
     },
 
     end: {
       title: "end", group: "flow", impl: true,
       make: function () { return { cmd: "end" }; },
-      from: function (c) { return { cmd: "end", _extra: takeExtras(c, ["cmd"]) }; },
-      to: function (e) { return withExtras({ cmd: "end" }, e); },
+      from: function () { return { cmd: "end" }; },
+      to: function (e) { return keep({ cmd: "end" }, e); },
       summary: function () { return "end of route"; },
       body: function (e, box) {
         box.className = "cmd-body one";
@@ -900,29 +808,40 @@
       }
     },
 
+    /* Shows a command as plain JSON: a command nobody knows, or one that does not fit in the
+       form. _json is the last version that was valid, and that is what goes into the file. */
     __raw: {
       title: "(unknown command)", group: "raw", impl: true, hidden: true,
-      make: function () { return { cmd: "__raw", _text: "{ \"cmd\": \"\" }" }; },
-      from: function (c) { return { cmd: "__raw", _text: T.pretty(c) }; },
-      to: function (e) {
-        try { return JSON.parse(e._text); } catch (x) { return { cmd: "__unparsed" }; }
-      },
-      summary: function (e) {
-        var c = null;
-        try { c = JSON.parse(e._text); } catch (x) { return "not valid JSON"; }
-        return "cmd: " + str(c && c.cmd);
-      },
+      from: function (c) { return { cmd: "__raw", _text: T.pretty(c), _json: c }; },
+      to: function (e) { return e._json; },
+      summary: function (e) { return "cmd: " + str(e._json && e._json.cmd); },
       body: function (e, box) {
         box.className = "cmd-body one";
-        box.appendChild(cell("raw JSON", area(e._text, function (v) { e._text = v; touch(); }, 4)));
-        note(box, "This generator has no editor for this command, so it is kept as written and " +
-          "copied straight into the output.");
+        var text = area(e._text, function (v) {
+          e._text = v;
+          try { e._json = JSON.parse(v); } catch (x) { /* checkNotices() says so */ }
+          touch();
+        }, 4);
+        text.spellcheck = false;
+        /* once it is a command the form can show, show it in the form */
+        text.addEventListener("change", function () {
+          if (rawProblem(e) || !fitsForm(e._json)) return;
+          cmds[cmds.indexOf(e)] = entryFromJson(e._json);
+          redraw();
+        });
+        box.appendChild(cell("raw JSON", text));
+        note(box, "The form cannot show this command, so here it is as JSON. It goes into the " +
+          "file exactly like this.");
       }
     }
   };
 
+  function rawProblem(e) {
+    try { JSON.parse(e._text); return ""; } catch (x) { return x.message; }
+  }
+
   var CMD_ORDER = ["say", "bg", "sprite", "sprite_remove", "set", "label", "jump", "jump_if",
-                   "choice", "style", "show_hud", "audio_bg", "audio_fx", "audio_loop", "audio_voice",
+                   "choice", "style", "hud", "audio_music", "audio_sfx", "audio_ambience", "audio_voice",
                    "wait", "end"];
 
   /* Commands that stop the run loop and wait for the player. */
@@ -936,6 +855,13 @@
     var p = elt("p", "cmd-note" + (warn ? " warn" : ""));
     p.innerHTML = html;
     box.appendChild(p);
+  }
+  function plannedNote(box) {
+    note(box, "Planned: the engine does not know this command yet and skips it. It may still change.", true);
+  }
+  function fadeNote(e, box) {
+    if (audioUsed(e.cmd, e.action).indexOf("fade_duration") !== -1)
+      note(box, "Leave <code>fade_duration</code> blank for the engine's default; <code>0</code> is instant.");
   }
 
   /* -------------------------------------------------------- shared editors */
@@ -967,42 +893,46 @@
 
   /* --- jump target ------------------------------------------------------- */
 
+  /* The same rule as applyJump() in GameScreen.qml: a scene, a label, or a label in that scene. */
   function targetFrom(c) {
-    if (c.label !== undefined && c.label !== null && c.label !== "")
-      return { kind: "label", name: String(c.label) };
-    if (c.scene !== undefined && c.scene !== null && c.scene !== "")
-      return { kind: "scene", name: String(c.scene) };
-    return { kind: "none", name: "" };
+    return { kind:  c.scene ? "scene" : c.label ? "label" : "none",
+             scene: c.scene ? String(c.scene) : "",
+             label: c.label ? String(c.label) : "" };
   }
-  /* If a command carries both keys the engine uses `label`; keep `scene` so the
-     file round-trips and let the notices explain which one wins. */
-  function extrasForTarget(c, known) {
-    var k = known.concat(["label", "scene"]);
-    var out = takeExtras(c, k);
-    if (c.label && c.scene) out.scene = c.scene;
-    return out;
-  }
+  function toLabel(name) { return { kind: "label", scene: "", label: name }; }
   function targetTo(o, t) {
-    if (t.kind === "label" && t.name) o.label = t.name;
-    else if (t.kind === "scene" && t.name) o.scene = t.name;
+    if (t.kind === "scene" && t.scene) o.scene = t.scene;
+    if (t.kind !== "none"  && t.label) o.label = t.label;
     return o;
+  }
+  function targetName(scene, label) {
+    return scene + (scene && label ? " › " : "") + label;
   }
   function targetText(t) {
     if (t.kind === "none") return "falls through";
-    return (t.kind === "scene" ? "scene " : "") + (t.name || "(nothing)");
+    if (t.kind === "scene") return "scene " + targetName(t.scene || "?", t.label);
+    return t.label || "(nothing)";
   }
   function targetBody(e, box) {
-    box.className = "cmd-body target";
+    var t = e._t;
+    box.className = "cmd-body target" + (t.kind === "scene" ? " with-scene" : "");
     box.appendChild(cell("go to", select(
       [["label", "a label in this scene"], ["scene", "another scene"], ["none", "nothing, fall through"]],
-      e._t.kind, function (v) { e._t.kind = v; redraw(); })));
-    if (e._t.kind !== "none") {
-      box.appendChild(cell(e._t.kind === "label" ? "label" : "scene id",
-        input(e._t.name, function (v) { e._t.name = v; touch(); },
-          { spell: false, list: e._t.kind === "label" ? "dlLabel" : "dlScene" })));
+      t.kind, function (v) { t.kind = v; t.label = ""; redraw(); })));
+    if (t.kind === "scene")
+      box.appendChild(cell("scene id", input(t.scene, function (v) { t.scene = v; touch(); },
+        { spell: false, list: "dlScene" })));
+    if (t.kind !== "none") {
+      var label = input(t.label, function (v) { t.label = v; touch(); },
+        { spell: false, list: t.kind === "scene" ? "dlTargetLabel" : "dlLabel",
+          placeholder: t.kind === "scene" ? "blank = the start" : "" });
+      if (t.kind === "scene") label.addEventListener("focus", function () {
+        fillList("dlTargetLabel", siblings[t.scene] ? Object.keys(siblings[t.scene].labels) : []);
+      });
+      box.appendChild(cell(t.kind === "scene" ? "label there" : "label", label));
     } else {
-      note(box, "Writing neither key is allowed — the engine logs a note and carries on with the " +
-        "next command. Useful on a choice option that just falls back into the main line.");
+      note(box, "Without a scene or a label the story carries on with the next command. " +
+        "Useful on a choice option that just falls back into the main line.");
     }
   }
 
@@ -1013,28 +943,25 @@
   }
   function condFrom(c) {
     if (!T.isPlainObject(c)) return null;
-    var src = c["var"] !== undefined ? "var"
-            : c.setting !== undefined ? "setting"
-            : c.flag !== undefined ? "flag" : "var";
-    return {
+    var src = c["var"] === undefined && c.setting !== undefined ? "setting" : "var";
+    return remember({
       _src: src,
       name: str(c[src]),
-      op: c.op === undefined || c.op === null ? "" : String(c.op),
-      value: c.value === undefined ? "" : c.value,
-      _vtype: vtypeOf(c.value === undefined ? "" : c.value),
-      _extra: takeExtras(c, ["var", "setting", "flag", "op", "value"])
-    };
+      op: c.op === undefined ? "" : String(c.op),
+      value: c.value,
+      _vtype: vtypeOf(c.value)
+    }, c, condTo);
   }
   function condTo(c) {
-    if (!c || !c.name.trim()) return null;
+    if (!c) return null;
     var o = {};
     o[c._src] = c.name;
     if (c.op) { o.op = c.op; o.value = c.value; }
-    return withExtras(o, c);
+    return keep(o, c);
   }
   function condText(c) {
-    if (!c || !c.name.trim()) return "always";
-    return c._src + " " + c.name + (c.op ? " " + c.op + " " + JSON.stringify(c.value) : " is true");
+    if (!c) return "always";
+    return c._src + " " + (c.name || "?") + (c.op ? " " + c.op + " " + JSON.stringify(c.value) : " is true");
   }
   var OPS = [["", "is true"], ["==", "=="], ["!=", "!="], ["<", "<"], ["<=", "<="], [">", ">"], [">=", ">="]];
 
@@ -1045,7 +972,7 @@
     var grid = elt("div", "cond" + (c && c.op ? "" : " no-value"));
 
     grid.appendChild(cell("looks at", select(
-      [["none", "— always —"], ["var", "variable"], ["setting", "setting"], ["flag", "flag"]],
+      [["none", "— always —"], ["var", "variable"], ["setting", "setting"]],
       c ? c._src : "none",
       function (v) {
         if (v === "none") holder[key] = null;
@@ -1055,7 +982,7 @@
 
     if (c) {
       grid.appendChild(cell("name", input(c.name, function (v) { c.name = v; touch(); },
-        { spell: false, list: c._src === "setting" ? "dlSetting" : c._src === "var" ? "dlVar" : "dlAny" })));
+        { spell: false, list: c._src === "setting" ? "dlSetting" : "dlVar" })));
       grid.appendChild(cell("test", select(OPS, c.op, function (v) { c.op = v; redraw(); })));
       if (c.op) {
         var t = select([["string", "text"], ["number", "number"], ["bool", "true/false"]], c._vtype,
@@ -1074,9 +1001,6 @@
       }
     }
     wrap.appendChild(grid);
-    if (c && c._src === "flag")
-      note(wrap, "A flag reads the variable of that name and falls back to a setting of the same " +
-        "name if there is no such variable.");
     if (c && !c.op)
       note(wrap, "With no test the value is checked for truth: <code>0</code>, an empty string and " +
         "<code>false</code> are false, anything else is true.");
@@ -1086,31 +1010,50 @@
     return wrap;
   }
 
-  /* --- effects ----------------------------------------------------------- */
+  /* --- set, and the effects of a choice option ---------------------------- */
+  /* Both have the same keys: var, op, and a value or a from. */
 
-  function newEffect() {
-    return { "var": "", op: "add", _src: "value", value: 1, _vtype: "number",
-             from: { "var": "", setting: "" } };
-  }
-  function effectFrom(x) {
-    if (!T.isPlainObject(x)) return newEffect();
-    var e = { "var": str(x["var"]), op: str(x.op) || "set", _src: "value",
-              value: x.value === undefined ? 0 : x.value,
-              _vtype: vtypeOf(x.value === undefined ? 0 : x.value),
-              from: { "var": "", setting: "" },
-              _extra: takeExtras(x, ["var", "op", "value", "from"]) };
-    if (T.isPlainObject(x.from)) {
-      if (x.from["var"] !== undefined)       { e._src = "var";     e.from["var"] = str(x.from["var"]); }
-      else if (x.from.setting !== undefined) { e._src = "setting"; e.from.setting = str(x.from.setting); }
-    }
+  function setFrom(c) {
+    var from = T.isPlainObject(c.from) ? c.from : {};
+    var src  = from["var"] === undefined && from.setting !== undefined ? "setting" : "var";
+    var e = { "var": str(c["var"]), op: c.op === undefined ? "" : String(c.op),
+              _src: c.from ? src : "value",
+              value: c.value, _vtype: vtypeOf(c.value),
+              from: { _src: src, "var": str(from["var"]), setting: str(from.setting) } };
+    if (c.from) remember(e.from, c.from, fromTo);
     return e;
   }
-  function effectTo(e) {
-    var o = { "var": e["var"], op: e.op };
-    if (e._src === "value") o.value = e.value;
-    else { var f = {}; f[e._src] = e.from[e._src]; o.from = f; }
-    return withExtras(o, e);
+  function fromTo(f) {
+    var o = {};
+    o[f._src] = f[f._src];
+    return keep(o, f);
   }
+  function setTo(o, e) {
+    o["var"] = e["var"];
+    if (e.op) o.op = e.op;
+    if (e._src === "value") o.value = e.value;
+    else o.from = fromTo(e.from);
+    return o;
+  }
+  function setFields(e, box) {
+    box.appendChild(cell("variable", input(e["var"], function (v) { e["var"] = v; touch(); },
+      { spell: false, list: "dlVar" })));
+    box.appendChild(cell("op", select(
+      [["", "set (default)"], ["set", "set"], ["add", "add"], ["sub", "sub"], ["mul", "mul"]],
+      e.op, function (v) { e.op = v; redraw(); })));
+    box.appendChild(cell("value from", select(
+      [["value", "a literal"], ["var", "a variable"], ["setting", "a setting"]],
+      e._src, function (v) { e._src = v; if (v !== "value") e.from._src = v; redraw(); })));
+    if (e._src === "value") box.appendChild(typedValue(e, "value", "_vtype"));
+    else box.appendChild(cell(e._src === "var" ? "source variable" : "source setting",
+      input(e.from[e._src], function (v) { e.from[e._src] = v; touch(); },
+        { spell: false, list: e._src === "var" ? "dlVar" : "dlSetting" })));
+  }
+
+  function newEffect() { return setFrom({ op: "add", value: 1 }); }
+  function effectFrom(x) { return remember(setFrom(x), x, effectTo); }
+  function effectTo(e) { return keep(setTo({}, e), e); }
+
   function effectsEditor(holder) {
     var wrap = elt("div", "cf");
     wrap.appendChild(elt("span", null, "effects when picked"));
@@ -1118,19 +1061,7 @@
     holder.effects.forEach(function (fx, i) {
       var outer = elt("div", "effect");
       var row = elt("div", "effect-fields");
-      row.appendChild(cell("variable", input(fx["var"], function (v) { fx["var"] = v; touch(); },
-        { spell: false, list: "dlVar" })));
-      row.appendChild(cell("op", select([["set", "set"], ["add", "add"], ["sub", "sub"], ["mul", "mul"]],
-        fx.op, function (v) { fx.op = v; touch(); })));
-      row.appendChild(cell("from", select(
-        [["value", "a literal"], ["var", "a variable"], ["setting", "a setting"]],
-        fx._src, function (v) { fx._src = v; redraw(); })));
-      if (fx._src === "value") {
-        row.appendChild(typedValue(fx, "value", "_vtype"));
-      } else {
-        row.appendChild(cell("source", input(fx.from[fx._src], function (v) { fx.from[fx._src] = v; touch(); },
-          { spell: false, list: fx._src === "var" ? "dlVar" : "dlSetting" })));
-      }
+      setFields(fx, row);
       var tools = elt("div", "cmd-tools");
       tools.appendChild(iconBtn("×", "Remove effect", function () {
         holder.effects.splice(i, 1); redraw();
@@ -1157,27 +1088,24 @@
 
   function newOption() {
     return { text: "", text_key: "", _mode: "text", condition: null, effects: [],
-             _t: { kind: "none", name: "" } };
+             _t: targetFrom({}) };
   }
   function optionFrom(o) {
-    if (!T.isPlainObject(o)) return newOption();
-    return {
+    return remember({
       text: str(o.text),
       text_key: str(o.text_key),
       _mode: o.text_key ? "key" : "text",
       condition: condFrom(o.condition),
-      effects: (Array.isArray(o.effects) ? o.effects : []).map(effectFrom),
-      _t: targetFrom(o),
-      _extra: extrasForTarget(o, ["text", "text_key", "condition", "effects"])
-    };
+      effects: (o.effects || []).map(effectFrom),
+      _t: targetFrom(o)
+    }, o, optionTo);
   }
   function optionTo(o) {
     var out = {};
     if (o._mode === "key") out.text_key = o.text_key; else out.text = o.text;
     out.condition = condTo(o.condition);          /* null is the documented "always" */
     if (o.effects.length) out.effects = o.effects.map(effectTo);
-    targetTo(out, o._t);
-    return withExtras(out, o);
+    return keep(targetTo(out, o._t), o);
   }
   function optionRow(choiceEntry, o, index) {
     var box = elt("div", "opt");
@@ -1275,7 +1203,7 @@
       row.id = "cmd-" + i;
 
       var head = elt("div", "cmd-head");
-      head.appendChild(elt("span", "cmd-n", "#" + i));
+      head.appendChild(elt("span", "cmd-n", no(i)));
 
       var typeSel = elt("select", "cmd-type");
       CMD_ORDER.forEach(function (k) {
@@ -1293,6 +1221,10 @@
       typeSel.value = entry.cmd;
       typeSel.addEventListener("change", function () {
         cmds[i] = SPECS[typeSel.value].make();
+        /* another kind of command, but your comment stays with it */
+        var old = spec.to(entry);
+        if (old && old.comment !== undefined)
+          cmds[i]._loaded = { file: { cmd: typeSel.value, comment: old.comment }, made: { cmd: typeSel.value } };
         selected = i;
         redraw(i);
       });
@@ -1381,11 +1313,9 @@
   /* ---------------------------------------------------------------- output */
 
   function buildScene() {
-    var o = { id: sceneId, commands: cmds.map(function (e) {
+    return keep({ id: sceneId, commands: cmds.map(function (e) {
       return specFor(e.cmd).to(e);
-    }) };
-    Object.keys(extras).forEach(function (k) { if (!(k in o)) o[k] = extras[k]; });
-    return o;
+    }) }, sceneFile);
   }
 
   /* JSON.stringify with an indent explodes every command over six lines, which
@@ -1435,8 +1365,8 @@
     list.forEach(function (c, i) {
       var blank = false;
       if (i > 0) {
-        if (c.cmd === "label") blank = true;
-        if (branches(list[i - 1])) blank = true;
+        if (c && c.cmd === "label") blank = true;
+        if (list[i - 1] && branches(list[i - 1])) blank = true;
       }
       if (blank) out.push("");
       out.push("        " + fmt(c, 8, 8, LINE_WIDTH) + (i < list.length - 1 ? "," : ""));
@@ -1447,10 +1377,11 @@
   function formatScene() {
     var scene = buildScene();
     var parts = [];
-    parts.push('    "id": ' + JSON.stringify(scene.id));
-    parts.push('    "commands": [' + (scene.commands.length ? "\n" + commandLines(scene.commands) + "\n    " : "") + "]");
     Object.keys(scene).forEach(function (k) {
-      if (k === "id" || k === "commands") return;
+      if (k === "commands") {
+        parts.push('    "commands": [' + (scene.commands.length ? "\n" + commandLines(scene.commands) + "\n    " : "") + "]");
+        return;
+      }
       var head = '    ' + JSON.stringify(k) + ": ";
       parts.push(head + fmt(scene[k], 4, head.length, LINE_WIDTH));
     });
@@ -1465,10 +1396,9 @@
   */
 
   function buildGraph() {
-    var labels = bag(), dupes = [];
+    var labels = bag();
     cmds.forEach(function (c, i) {
       if (c.cmd !== "label" || !c.label) return;
-      if (labels[c.label] !== undefined) dupes.push({ name: c.label, first: labels[c.label], at: i });
       labels[c.label] = i;                 /* last one wins, like GameEngine.loadScene */
     });
 
@@ -1493,22 +1423,25 @@
     }
 
     var externals = [];
-    function externalNode(name) {
+    function externalNode(t) {
+      var name = targetName(t.scene, t.label);
       for (var i = 0; i < externals.length; i++) if (externals[i].name === name) return externals[i];
-      var node = { name: name, i: blocks.length + externals.length, ext: true };
+      var node = { name: name, scene: t.scene, label: t.label, i: blocks.length + externals.length };
       externals.push(node);
       return node;
     }
 
-    function resolve(t, kind, tag, fromBlock) {
-      if (!t || t.kind === "none" || !t.name) return null;
-      if (t.kind === "scene") {
-        return { to: externalNode(t.name).i, kind: kind, tag: tag, ext: true, name: t.name };
+    function resolve(t, kind, tag) {
+      if (!t.scene && !t.label) return null;
+      if (t.scene && t.scene !== sceneId) {
+        var x = externalNode(t);
+        return { to: x.i, kind: kind, tag: tag, ext: true, name: x.name };
       }
-      if (labels[t.name] === undefined) {
-        return { to: -1, kind: kind, tag: tag, missing: t.name };
+      if (!t.label) return { to: 0, kind: kind, tag: tag, name: t.scene };
+      if (labels[t.label] === undefined) {
+        return { to: -1, kind: kind, tag: tag, missing: t.label };
       }
-      return { to: blockOfIndex(labels[t.name]), kind: kind, tag: tag, name: t.name };
+      return { to: blockOfIndex(labels[t.label]), kind: kind, tag: tag, name: t.label };
     }
 
     blocks.forEach(function (b) {
@@ -1516,20 +1449,20 @@
       var next = b.i + 1 < blocks.length ? b.i + 1 : -1;
       if (!last) { b.out.push({ to: next, kind: "fall", tag: "" }); return; }
 
-      if (last.cmd === "jump") {
-        var e = resolve(last._t, "jump", "", b.i);
+      if (last.cmd === "jump" || (last.cmd === "jump_if" && !last.condition)) {
+        var e = resolve(last._t, "jump", "");
         if (e) b.out.push(e);
         else b.out.push({ to: next, kind: "fall", tag: "no target — falls through" });
 
       } else if (last.cmd === "jump_if") {
-        var t = resolve(last._t, "cond", condText(last.condition), b.i);
+        var t = resolve(last._t, "cond", condText(last.condition));
         if (t) b.out.push(t);
         b.out.push({ to: next, kind: "fall", tag: "otherwise" });
 
       } else if (last.cmd === "choice") {
         last.options.forEach(function (o, n) {
           var tag = "“" + clip(o._mode === "key" ? "[" + o.text_key + "]" : o.text, 70) + "”";
-          var e = resolve(o._t, "choice", tag, b.i);
+          var e = resolve(o._t, "choice", tag);
           if (e) b.out.push(e);
           else b.out.push({ to: next, kind: "choicefall", tag: tag + " falls through" });
         });
@@ -1543,10 +1476,11 @@
       }
     });
 
-    /* reachability from the first block */
+    /* reachability from the first block, and from every label a loaded scene jumps to */
     if (blocks.length) {
-      var queue = [0];
-      blocks[0].reach = true;
+      var queue = [0].concat(labelsFromOutside().filter(function (name) { return labels[name] !== undefined; })
+                             .map(function (name) { return blockOfIndex(labels[name]); }));
+      queue.forEach(function (n) { blocks[n].reach = true; });
       while (queue.length) {
         var b = blocks[queue.shift()];
         b.out.forEach(function (e) {
@@ -1562,8 +1496,20 @@
        synchronous recursion in processNext(), i.e. a stack overflow */
     var spins = findSpins(blocks);
 
-    return { blocks: blocks, externals: externals, labels: labels, dupes: dupes,
-             blockOfIndex: blockOfIndex, spins: spins };
+    return { blocks: blocks, externals: externals, labels: labels, spins: spins };
+  }
+
+  function labelsFromOutside() {
+    var found = [];
+    Object.keys(siblings).forEach(function (id) {
+      if (id === sceneId) return;
+      siblings[id].commands.forEach(function (c) {
+        if (T.isPlainObject(c)) jumpTargets(c).forEach(function (t) {
+          if (t && t.scene === sceneId && t.label) found.push(String(t.label));
+        });
+      });
+    });
+    return found;
   }
 
   function findSpins(blocks) {
@@ -1599,6 +1545,8 @@
 
   var GUTTER = 46;
 
+  function blockRange(b) { return no(b.from) + (b.to > b.from ? "–" + (b.to + 1) : ""); }
+
   function renderMap(g) {
     mapBlocks.innerHTML = "";
     mapArcs.innerHTML = "";
@@ -1619,7 +1567,7 @@
 
       var title = elt("div", "blk-title");
       title.appendChild(elt("span", null, b.name ? b.name : (b.i === 0 ? "scene start" : "…")));
-      title.appendChild(elt("span", "n", "#" + b.from + (b.to > b.from ? "–" + b.to : "")));
+      title.appendChild(elt("span", "n", blockRange(b)));
       if (!b.reach) title.appendChild(elt("span", "flag", "never reached"));
       box.appendChild(title);
 
@@ -1669,7 +1617,7 @@
         } else if (e.to === b.i + 1) {
           text = "↓ " + (e.tag || "continues");
         } else {
-          text = "→ " + (e.name || "block " + e.to) + (e.tag ? "  " + e.tag : "");
+          text = "→ " + (e.name || blockLabel(g, e.to)) + (e.tag ? "  " + e.tag : "");
         }
         var line = elt("div", "blk-line " + cls, text);
         line.title = text;
@@ -1686,10 +1634,12 @@
       var box = elt("div", "blk ext");
       var title = elt("div", "blk-title");
       title.appendChild(elt("span", null, x.name));
-      var known = Object.prototype.hasOwnProperty.call(siblings, x.name);
+      var known = siblings[x.scene];
       title.appendChild(elt("span", "n", known ? "another scene, loaded" : "another scene"));
       if (!known && Object.keys(siblings).length)
         title.appendChild(elt("span", "flag", "not among the loaded scenes"));
+      if (known && x.label && known.labels[x.label] === undefined)
+        title.appendChild(elt("span", "flag", "no such label"));
       box.appendChild(title);
       mapBlocks.appendChild(box);
       els[x.i] = box;
@@ -1705,7 +1655,7 @@
     g.blocks.forEach(function (b) {
       b.out.forEach(function (e) {
         if (e.to < 0 || !els[e.to]) return;
-        if (e.to === b.i + 1) return;                /* drawn as the ↓ line instead */
+        if (e.to === b.i + 1 && !e.ext) return;      /* drawn as the ↓ line instead */
         edges.push({ from: b.i, to: e.to, kind: e.kind, tag: e.tag, name: e.name });
       });
     });
@@ -1797,395 +1747,545 @@
 
   /* --------------------------------------------------------------- notices */
 
-  function pushNote(list, level, html, at) { list.push({ level: level, html: html, at: at }); }
+  /*
+     err:  the game does not start. Exactly the errors of GameCheck.js.
+     warn: the game starts, but this gives a warning in the console, or it does not do
+           what it says.
+     info: good to know.
 
-  /* Audio checks, against AudioController.qml as it stands. Each one names what
-     the engine does with the mistake, since most of them fail with nothing more
-     than a line in the log — or, for an unknown audio_loop action, not even that. */
-  function checkAudio(c, i, out) {
-    var hasAction = c.cmd !== "audio_fx";
-    var action    = hasAction ? c.action : "";
-    var used      = audioUsed(c.cmd, action);
+     Everything is checked on the JSON that goes into the file, not on the form.
+  */
+  function pushNote(list, level, html, at) {
+    list.push({ level: level, html: html.charAt(0).toUpperCase() + html.slice(1), at: at });
+  }
+  function code(v) { return "<code>" + esc(typeof v === "string" && v !== "" ? v : JSON.stringify(v)) + "</code>"; }
 
-    if (hasAction && !Object.prototype.hasOwnProperty.call(AUDIO_KEYS[c.cmd], action)) {
-      var what = action === "" ? "No <code>action</code>" :
-                 "The action <code>" + esc(action) + "</code> is not one the engine knows";
-      pushNote(out, "err", what + (c.cmd === "audio_bg"
-        ? ". The engine logs it as not implemented and the music does not change."
-        : ". <code>handleAudioLoopAction()</code> has no default branch, so the command does " +
-          "nothing at all — not even a warning in the log."), i);
-      return;
+  /* ------------------------------------------------------- the game check */
+  /*
+     The checks the engine does before a game starts, from qml/engine/GameCheck.js. The
+     functions and lists have the same names there: if one changes, change it here too.
+     The one difference: what is not loaded (game.json, another scene) is not checked.
+  */
+
+  var COMMAND_KEYS = {
+    say:            ["speaker", "text", "text_key"],
+    bg:             ["file", "transition"],
+    sprite:         ["id", "file", "position"],
+    sprite_remove:  ["id", "transition"],
+    set:            ["var", "op", "value", "from"],
+    label:          ["label"],
+    jump:           ["scene", "label"],
+    jump_if:        ["condition", "scene", "label"],
+    choice:         ["options"],
+    style:          ["category", "style"],
+    audio_music:    ["action", "tracks", "loop", "volume", "fade_duration"],
+    audio_sfx:      ["file", "volume"],
+    audio_ambience: ["action", "id", "file", "volume", "fade_duration"],
+    end:            []
+  };
+  var SCENE_KEYS     = ["id", "commands", "comment"];
+  var OPTION_KEYS    = ["text", "text_key", "condition", "effects", "scene", "label"];
+  var FROM_KEYS      = ["var", "setting"];
+  var CONDITION_KEYS = ["var", "setting", "op", "value"];
+  var SET_OPS        = ["set", "add", "sub", "mul"];
+  var CONDITION_OPS  = ["==", "!=", "<", "<=", ">", ">="];
+
+  function isPosition(position) {
+    if (["left", "center", "right"].indexOf(position) !== -1) return true;
+    return /^\s*-?\d+(\.\d+)?%\s*,\s*-?\d+(\.\d+)?%?\s*$/.test(position);
+  }
+  function jumpTargets(command) {
+    if (command.cmd === "jump" || command.cmd === "jump_if") return [command];
+    if (command.cmd === "choice" && Array.isArray(command.options)) return command.options;
+    return [];
+  }
+
+  function checkGame(scene, out) {
+    var commands = scene.commands;
+    var labels   = bag();
+    var at;                       /* the command we are looking at */
+
+    function error(html)   { pushNote(out, "err", html + " The game does not start.", at); }
+    function warning(html) { pushNote(out, "warn", html, at); }
+
+    /* where: "", or for example "Option 2: " */
+    function checkKeys(object, known, where) {
+      if (!object || typeof object !== "object") return;
+      Object.keys(object).forEach(function (key) {
+        if (known.indexOf(key) === -1)
+          warning(where + "the engine does not know the key " + code(key) + " and ignores it. It " +
+            "stays in the file, but check it for typing mistakes.");
+      });
     }
 
-    if (c.cmd === "audio_bg" && action === "setMusic") {
-      if (!audioTracks(c).length)
-        pushNote(out, "err", "<code>setMusic</code> with no tracks. The engine logs it and the " +
-          "music that was playing carries on.", i);
-      if (c.transition && c.transition !== "crossfade" && c.transition !== "cut")
-        pushNote(out, "info", "Transition <code>" + esc(c.transition) + "</code> — the engine " +
-          "only tests for <code>cut</code>, so any other value crossfades.", i);
-      if (c.transition === "cut" && c.fadeTime !== "")
-        pushNote(out, "info", "A <code>cut</code> ignores fadeTime.", i);
+    function checkName(name, setting, where) {
+      if (name === undefined || str(name).trim() === "") {
+        error(where + "no " + (setting ? "setting" : "variable") + " is chosen.");
+        return;
+      }
+      if (!manifest) return;
+      var kind = manifest.names[name];
+      if (kind !== undefined && (kind !== "variable") === setting) return;
+      error(where + "unknown " + (setting ? "setting " : "variable ") + code(name) + ". " +
+        (kind === undefined ? "It is not in game.json." : "In game.json it is a " + kind + "."));
     }
-    if (c.cmd === "audio_bg" && action === "setVolume" && c.volume === "")
-      pushNote(out, "warn", "<code>setVolume</code> with no volume. The engine reads that as " +
-        "1, so the music goes to the full level of the player's slider.", i);
 
-    if (c.cmd === "audio_fx" && !c.file.trim())
-      pushNote(out, "err", "No file. The engine logs it and plays nothing.", i);
-
-    if (c.cmd === "audio_loop" && action === "start") {
-      if (!c.file.trim())
-        pushNote(out, "err", "No file. The engine logs it and starts nothing.", i);
-      if (!c.id.trim())
-        pushNote(out, "warn", "No id. The loop plays, but <code>stop</code> finds loops by id, " +
-          "so only <code>stopAll</code> can end it.", i);
+    function checkSource(source, where) {
+      if (!source) return;
+      if (source["var"] !== undefined)        checkName(source["var"], false, where);
+      else if (source.setting !== undefined)  checkName(source.setting, true, where);
+      else error(where + "this needs a <code>var</code> or a <code>setting</code>: " + code(source) + ".");
     }
-    if (c.cmd === "audio_loop" && action === "stop" && !c.id.trim())
-      pushNote(out, "err", "<code>stop</code> with no id. The engine finds no loop to stop and " +
-        "logs it.", i);
 
-    if (used.indexOf("volume") !== -1 && c.volume !== "") {
-      var v = parseFloat(c.volume);
-      if (!isNaN(v) && (v < 0 || v > 1))
-        pushNote(out, "warn", "volume " + esc(c.volume) + " is outside 0–1. It multiplies the " +
-          "player's slider for this channel, and the engine does not clamp it.", i);
+    function checkOp(op, known, where) {
+      if (op !== undefined && known.indexOf(op) === -1) error(where + "unknown op " + code(op) + ".");
     }
-    if (used.indexOf("fadeTime") !== -1 && parseFloat(c.fadeTime) < 0)
-      pushNote(out, "warn", "A negative fadeTime.", i);
 
-    var paths = used.indexOf("tracks") !== -1 ? audioTracks(c) : [];
-    if (used.indexOf("file") !== -1 && c.file.trim()) paths.push(c.file.trim());
-    paths.forEach(function (p) {
-      if (p.charAt(0) === "/" || p.indexOf("assets/") === 0 || p.indexOf("audio/") === 0)
-        pushNote(out, "warn", "<code>" + esc(p) + "</code> — audio paths are relative to " +
-          "<code>assets/audio/</code>, which the engine adds itself, so this looks for " +
-          "<code>assets/audio/" + esc(p) + "</code>.", i);
+    function checkSet(set, where) {
+      checkName(set["var"], false, where);
+      checkOp(set.op, SET_OPS, where);
+      checkKeys(set.from, FROM_KEYS, where);
+      checkSource(set.from, where);
+    }
+
+    function checkCondition(condition, where) {
+      if (!condition) return;
+      where += "in the condition, ";
+      checkOp(condition.op, CONDITION_OPS, where);
+      checkKeys(condition, CONDITION_KEYS, where);
+      checkSource(condition, where);
+    }
+
+    function checkText(text, where) {
+      if (typeof text !== "string" || !manifest) return;
+      (text.match(INTERP_RE) || []).forEach(function (match) {
+        if (manifest.names[match.slice(1, -1)] === undefined)
+          warning(where + "unknown name in text: " + code(match) + ". It is not in game.json, so the " +
+            "player sees it exactly like this.");
+      });
+    }
+
+    function checkLabel(target, where) {
+      if (!target.label) return;
+      var own = !target.scene || target.scene === sceneId;
+      if (!own && !siblings[target.scene]) return;
+      if (!((own ? labels : siblings[target.scene].labels)[target.label] !== undefined))
+        error(where + "there is no label " + code(target.label) + " in " +
+          (own ? "this scene" : code(target.scene)) + ".");
+    }
+
+    function checkCommand(command) {
+      if (!Object.prototype.hasOwnProperty.call(COMMAND_KEYS, command.cmd)) {
+        if (command.cmd === undefined) warning("This has no <code>cmd</code>, so the engine skips it.");
+        else warning(specFor(command.cmd).impl
+          ? "The engine does not know the command " + code(command.cmd) + " and skips it. It stays " +
+            "in the file, but check it for typing mistakes."
+          : code(command.cmd) + " is planned. The engine does not know it yet and skips it.");
+        return;
+      }
+      checkKeys(command, COMMAND_KEYS[command.cmd].concat("cmd", "comment"), "");
+      jumpTargets(command).forEach(function (target, n) {
+        checkLabel(target, command.cmd === "choice" ? "Option " + (n + 1) + ": " : "");
+      });
+
+      switch (command.cmd) {
+      case "set":
+        checkSet(command, "");
+        break;
+      case "jump_if":
+        checkCondition(command.condition, "");
+        break;
+      case "choice":
+        if (!Array.isArray(command.options) || command.options.length === 0) {
+          error("This choice has no options.");
+          break;
+        }
+        command.options.forEach(function (option, n) {
+          var where = "Option " + (n + 1) + ": ";
+          checkKeys(option, OPTION_KEYS, where);
+          checkText(option.text, where);
+          checkCondition(option.condition, where);
+          (option.effects || []).forEach(function (effect, m) {
+            var whereEffect = "Option " + (n + 1) + ", effect " + (m + 1) + ": ";
+            checkKeys(effect, COMMAND_KEYS.set, whereEffect);
+            checkSet(effect, whereEffect);
+          });
+        });
+        break;
+      case "say":
+        checkText(command.speaker, "");
+        checkText(command.text, "");
+        break;
+      case "sprite":
+        if (command.position !== undefined && !isPosition(command.position))
+          error("Unknown position " + code(command.position) + ". Use <code>left</code>, " +
+            "<code>center</code>, <code>right</code>, or a pair like <code>60%,100%</code>.");
+        break;
+      case "audio_music":
+      case "audio_ambience":
+        if (command.action === undefined)
+          error("No action is chosen.");
+        else if (!Object.prototype.hasOwnProperty.call(AUDIO_KEYS[command.cmd], command.action))
+          error("Unknown action " + code(command.action) + ".");
+        break;
+      }
+    }
+
+    function checkSceneEnd() {
+      var last = commands[commands.length - 1];
+      if (last.cmd === "end") return;
+      var targets = jumpTargets(last);
+      var alwaysJumps = (last.cmd === "jump" || last.cmd === "choice") && targets.length > 0 &&
+        targets.every(function (target) { return !!(target.label || target.scene); });
+      if (!alwaysJumps) error("A scene has to finish with a <code>jump</code> or an <code>end</code>" +
+        (last.cmd === "choice" ? ", or with a choice where every option goes somewhere." : "."));
+    }
+
+    /* From the start of the scene and from every label, for as long as there is only one way
+       the story can go. Coming back where we started means there is no way out. */
+    function checkEndlessLoops() {
+      var starts = [0];
+      Object.keys(labels).forEach(function (name) {
+        if (labels[name] !== 0) starts.push(labels[name]);
+      });
+      starts.forEach(function (index) {
+        var visited = bag();
+        var step    = nextStep({ scene: sceneId, index: index });
+        while (step !== null) {
+          if (step.scene === sceneId && step.index === index) {
+            at = index;
+            error("An endless loop starts here, without a <code>say</code> or a <code>choice</code> " +
+              "to wait for the player.");
+            return;
+          }
+          var key = step.scene + ":" + step.index;
+          if (visited[key]) return;
+          visited[key] = true;
+          step = nextStep(step);
+        }
+      });
+    }
+
+    function nextStep(step) {
+      var from    = step.scene === sceneId ? { commands: commands, labels: labels } : siblings[step.scene];
+      var command = from.commands[step.index];
+      if (!command) return null;
+      if (["say", "choice", "end"].indexOf(command.cmd) !== -1) return null;
+      if (command.cmd === "jump_if" && command.condition) return null;
+
+      if ((command.cmd === "jump" || command.cmd === "jump_if") && (command.scene || command.label)) {
+        var id = command.scene || step.scene;
+        var to = id === sceneId ? { labels: labels } : siblings[id];
+        if (!to) return null;
+        if (!command.label) return { scene: id, index: 0 };
+        if (to.labels[command.label] === undefined) return null;
+        return { scene: id, index: to.labels[command.label] };
+      }
+      return { scene: step.scene, index: step.index + 1 };
+    }
+
+    checkKeys(scene, SCENE_KEYS, "At the top of the file, ");
+    if (!commands.length) { error("This scene has no commands."); return; }
+
+    /* The engine reads every command as an object. An empty one (null) crashes the check itself. */
+    var readable = true;
+    function read(check) {
+      try { check(); }
+      catch (x) {
+        readable = false;
+        error("Part of this command is not the kind of value the engine expects, and it crashes on that.");
+      }
+    }
+    commands.forEach(function (command, i) {
+      at = i;
+      read(function () {
+        if (command.cmd !== "label") return;
+        if (labels[command.label] !== undefined)
+          error("There already is a label " + code(str(command.label)) + ", at " + no(labels[command.label]) + ".");
+        labels[command.label] = i;
+      });
     });
+    commands.forEach(function (command, i) {
+      at = i;
+      if (command !== null) read(function () { checkCommand(command); });
+    });
+    if (!readable) return;
+    at = commands.length - 1;
+    checkSceneEnd();
+    checkEndlessLoops();
+  }
 
-    /* Only the actions that compute a volume read the channel's setting. */
-    var readsVolume = c.cmd === "audio_fx" || action === "setMusic" ||
-                      action === "setVolume" || action === "start";
+  /* ------------------------------------------------- the rest of the notices */
+
+  /* What AudioController.qml does with a mistake. */
+  function checkAudio(c, i, out) {
+    var used = audioUsed(c.cmd, c.cmd === "audio_sfx" ? "" : c.action);
+    function uses(k) { return used.indexOf(k) !== -1; }
+    function blank(k) { return str(c[k]).trim() === ""; }
+
+    if (uses("tracks") && !Array.isArray(c.tracks) && !blank("tracks"))
+      pushNote(out, "warn", "<code>tracks</code> has to be a list, even with one track. Edit the field " +
+        "to make it one.", i);
+    else if (uses("tracks") && (blank("tracks") || !c.tracks.length))
+      pushNote(out, "warn", "No tracks, so the music does not change.", i);
+
+    if (uses("file") && blank("file"))
+      pushNote(out, "warn", "No file, so nothing plays.", i);
+    if (uses("id") && blank("id"))
+      pushNote(out, "warn", "No id, so the engine does nothing with this command.", i);
+    if (c.action === "set_volume" && uses("volume") && c.volume === undefined)
+      pushNote(out, "warn", "No volume, so nothing changes.", i);
+
+    ["volume", "fade_duration"].forEach(function (k) {
+      if (uses(k) && c[k] !== undefined && typeof c[k] !== "number")
+        pushNote(out, "warn", code(k) + " has to be a number, not " + code(JSON.stringify(c[k])) + ".", i);
+    });
+    if (uses("volume") && (c.volume < 0 || c.volume > 1))
+      pushNote(out, "warn", "volume " + code(c.volume) + " is outside 0–1. It multiplies the " +
+        "player's slider for this channel.", i);
+    if (uses("fade_duration") && c.fade_duration < 0)
+      pushNote(out, "warn", "<code>fade_duration</code> cannot be below 0.", i);
+
+    var paths = [];
+    if (uses("tracks") && Array.isArray(c.tracks)) paths = c.tracks;
+    if (uses("file")) paths = [c.file];
+    paths.forEach(function (p) { checkPath(p, "audio/", i, out); });
+
+    /* Keys that exist for this command, but not for this action. */
+    var idle = Object.keys(c).filter(function (k) {
+      return COMMAND_KEYS[c.cmd].indexOf(k) !== -1 && k !== "action" && !uses(k);
+    });
+    if (idle.length && Object.prototype.hasOwnProperty.call(AUDIO_KEYS[c.cmd], c.action))
+      pushNote(out, "info", code(c.action) + " does nothing with " + idle.map(code).join(", ") +
+        ". Kept in the file.", i);
+
     /* The engine always defines all five channels, so the volume setting always exists.
        Only a channel the manifest hides is worth a word: it still plays, at its default
        volume, but the player has no slider to change it. */
     var channel = AUDIO_CHANNEL[c.cmd];
-    if (readsVolume && manifest && manifest.hiddenChannels.indexOf(channel) !== -1)
-      pushNote(out, "info", "The manifest hides the <code>" + channel + "</code> channel. " +
+    if (uses("volume") && manifest && manifest.hiddenChannels.indexOf(channel) !== -1)
+      pushNote(out, "info", "Your game.json hides the " + code(channel) + " channel. " +
         "This still plays at that channel's default volume, but the player has no slider " +
         "for it on the settings page.", i);
   }
 
+  /* The engine puts "assets/" and the folder in front of a path itself. */
+  function checkPath(path, folder, i, out) {
+    if (typeof path !== "string") return;
+    if (path.charAt(0) === "/" || path.indexOf("assets/") === 0 || path.indexOf(folder) === 0)
+      pushNote(out, "warn", "The engine puts <code>assets/" + folder + "</code> in front of this " +
+        "itself, so " + code(path) + " looks for <code>assets/" + folder + esc(path) + "</code>.", i);
+  }
+
+  function checkSprite(c, i, shown, out) {
+    var file = c.file === undefined ? undefined : str(c.file);
+    if (str(c.id).trim() === "") pushNote(out, "warn", "No sprite id.", i);
+
+    if (c.file === undefined && c.position === undefined)
+      pushNote(out, "info", "No file and no position, so this changes nothing.", i);
+    else if (!shown[c.id] && c.file === undefined)
+      pushNote(out, "info", "No file, and no earlier command in this scene shows " + code(str(c.id)) +
+        ". This works only if it is still on screen from the scene before.", i);
+    else if (!shown[c.id] && c.position === undefined)
+      pushNote(out, "info", "No position, and no earlier command in this scene shows " + code(str(c.id)) +
+        ". If it is not on screen yet, the engine puts it in the center and gives a console warning.", i);
+    if (file === undefined) return;
+    shown[c.id] = true;
+
+    /* Mirrors beginSpritePipeline() in GameEngine.js. The engine does not trim either. */
+    var dot = file.lastIndexOf(".");
+    var ext = dot <= 0 ? "" : file.substring(dot + 1).toLowerCase();
+    if (file.indexOf("..") !== -1 || file.charAt(0) === "/" || file.indexOf("\\") !== -1)
+      pushNote(out, "warn", "The engine refuses " + code(file) + " and shows nothing: the path must " +
+        "be relative to <code>assets/sprites/</code>, without <code>..</code>, a leading " +
+        "<code>/</code> or a backslash.", i);
+    else if (["png", "jpg", "jpeg", "json"].indexOf(ext) === -1)
+      pushNote(out, "warn", "The engine refuses " + code(file) + " and shows nothing: it expects " +
+        "<code>.png</code>, <code>.jpg</code>, <code>.jpeg</code> or a <code>.json</code> sprite object.", i);
+    else checkPath(file, "sprites/", i, out);
+  }
+
+  /* The type a variable has in game.json against the value it is compared with. */
+  var TYPE_OF = { "int": "number", "float": "number", "number": "number",
+                  "bool": "boolean", "boolean": "boolean", "string": "string", "text": "string" };
+
+  function checkValue(cond, where, i, out) {
+    if (!cond || cond.op === undefined) return;
+    if (cond.value === undefined) {
+      pushNote(out, "warn", where + "there is no value to compare with, so the condition is never true.", i);
+      return;
+    }
+    var type = manifest && cond["var"] !== undefined ? manifest.types[cond["var"]] : "";
+    if ((cond.op === "==" || cond.op === "!=") && TYPE_OF.hasOwnProperty(type) &&
+        TYPE_OF[type] !== typeof cond.value)
+      pushNote(out, "warn", where + "compares " + code(cond["var"]) + " (" + esc(type) + " in game.json) with " +
+        code(JSON.stringify(cond.value)) + ". Two different types are never equal.", i);
+  }
+
   function checkNotices(g) {
-    var out = [];
-    var declaredVars = manifest ? manifest.vars : null;
-    var declaredSet  = manifest ? manifest.settings : null;
-
-    /* variables the script itself creates count as declared for the name checks */
-    var written = bag();
-    cmds.forEach(function (c) {
-      if (c.cmd === "set" && c["var"]) written[c["var"]] = true;
-      if (c.cmd === "choice") c.options.forEach(function (o) {
-        o.effects.forEach(function (fx) { if (fx["var"]) written[fx["var"]] = true; });
-      });
-    });
-
-    function knownVar(n)     { return (declaredVars && declaredVars[n] !== undefined) || written[n]; }
-    function knownSetting(n) { return declaredSet && declaredSet[n] !== undefined; }
+    var out   = [];
+    var scene = buildScene();
 
     if (!sceneId.trim())
       pushNote(out, "warn", "The scene has no id.");
     else if (!/^[A-Za-z0-9_\-]+$/.test(sceneId.trim()))
-      pushNote(out, "warn", "<code>" + esc(sceneId) + "</code> is not a plain file name — the " +
+      pushNote(out, "warn", code(sceneId) + " is not a plain file name — the " +
         "engine loads it as <code>script/&lt;id&gt;.json</code>.");
+    if (openedAs && openedAs !== sceneId)
+      pushNote(out, "warn", "The file you opened is called " + code(openedAs + ".json") + ", but the id is " +
+        code(sceneId) + ". The engine goes by the file name. This generator saves it as " +
+        code(sceneId + ".json") + ".");
 
-    if (!cmds.length) {
-      pushNote(out, "info", "Empty scene.");
-      return paint(out);
-    }
+    checkGame(scene, out);
 
     /* --- flow ---------------------------------------------------------- */
 
-    g.dupes.forEach(function (d) {
-      pushNote(out, "warn", "Label <code>" + esc(d.name) + "</code> is declared twice. The engine " +
-        "indexes labels in order, so every jump lands on the later one at #" + d.at + ".", d.at);
-    });
-
-    Object.keys(g.labels).forEach(function (name) {
-      if (!NAME_RE.test(name)) return;
-    });
-    cmds.forEach(function (c, i) {
-      if (c.cmd === "label" && !str(c.label).trim())
-        pushNote(out, "warn", "This label has no name, so nothing can jump to it.", i);
-    });
-
     var targeted = bag();
-    function noteTarget(t, i, what) {
-      if (!t || t.kind === "none" || !t.name) return;
-      if (t.kind === "label") {
-        targeted[t.name] = true;
-        if (g.labels[t.name] === undefined)
-          pushNote(out, "err", what + "jumps to <code>" + esc(t.name) + "</code>, which is not a " +
-            "label in this scene. Labels are per scene — the engine warns and carries straight on.", i);
-      } else {
-        if (Object.keys(siblings).length && !siblings[t.name])
-          pushNote(out, "warn", what + "jumps to scene <code>" + esc(t.name) + "</code>, which is " +
-            "not among the scene files you loaded.", i);
-      }
-    }
+    labelsFromOutside().forEach(function (name) { targeted[name] = true; });
+    scene.commands.forEach(function (c, i) {
+      if (!c) return;
+      jumpTargets(c).forEach(function (t, n) {
+        if (!t) return;
+        var where = c.cmd === "choice" ? "Option " + (n + 1) + " jumps" : "Jumps";
+        if (t.label && (!t.scene || t.scene === sceneId)) targeted[t.label] = true;
+        if (t.scene && t.scene !== sceneId && Object.keys(siblings).length && !siblings[t.scene])
+          pushNote(out, "warn", where + " to scene " + code(t.scene) + ", which is not among the " +
+            "scenes you loaded. If it does not exist, the game does not start.", i);
+      });
+      if (c.cmd === "jump_if" && !c.condition)
+        pushNote(out, "warn", "No condition, so this always jumps — the same as a " +
+          "plain <code>jump</code>.", i);
+    });
 
+    /* what is chosen in the form, but not filled in yet */
     cmds.forEach(function (c, i) {
-      if (c.cmd === "jump" || c.cmd === "jump_if") noteTarget(c._t, i, "");
-      if (c.cmd === "choice") c.options.forEach(function (o, n) {
-        noteTarget(o._t, i, "Option " + (n + 1) + " ");
-      });
-      if (c._extra && c._extra.scene && (c.cmd === "jump" || c.cmd === "jump_if"))
-        pushNote(out, "warn", "This command has both a <code>label</code> and a <code>scene</code> " +
-          "key. The engine checks <code>label</code> first, so the scene key never runs.", i);
-
-      if (c.cmd === "choice") c.options.forEach(function (o, n) {
-        var x = o._extra || {};
-        if (x.next !== undefined)
-          pushNote(out, "err", "Option " + (n + 1) + " routes with <code>next</code>. The engine " +
-            "reads <code>label</code> and <code>scene</code> — <code>next</code> is a shape from an " +
-            "older draft of the design document and does nothing, so the option silently falls " +
-            "through to the command after the choice.", i);
-        if (x.alt_scene !== undefined)
-          pushNote(out, "warn", "Option " + (n + 1) + " carries <code>alt_scene</code>, which the " +
-            "engine has no code for. It is kept in the file and ignored at runtime.", i);
-        if (x.scene !== undefined && o._t.kind === "label")
-          pushNote(out, "warn", "Option " + (n + 1) + " has both a <code>label</code> and a " +
-            "<code>scene</code> key. The engine checks <code>label</code> first, so the scene key " +
-            "never runs.", i);
-      });
-
-      if (c.cmd === "set" && c._converted)
-        pushNote(out, "info", "Loaded with <code>from_setting</code> and rewritten as " +
-          "<code>\"from\": { \"setting\": … }</code>. The design document uses the first shape; " +
-          "<code>resolveSetValue()</code> in the engine reads the second.", i);
+      function unfinished(t, where) {
+        if (t.kind === "scene" && !t.scene)
+          pushNote(out, "warn", where + "no scene is filled in" +
+            (t.label ? ", so the engine looks for the label in this scene." : "."), i);
+        if (t.kind === "label" && !t.label) pushNote(out, "warn", where + "no label is filled in.", i);
+      }
+      if (c._t) unfinished(c._t, "");
+      if (c._t && c._t.kind === "none")
+        pushNote(out, "warn", "Goes nowhere, so the story just carries on with the next command.", i);
+      if (c.cmd === "choice") c.options.forEach(function (o, n) { unfinished(o._t, "Option " + (n + 1) + ": "); });
+      if (c.cmd === "label" && !c.label.trim())
+        pushNote(out, "warn", "This label has no name, so nothing can jump to it.", i);
+      if (c.cmd === "__raw" && rawProblem(c))
+        pushNote(out, "warn", "Not valid JSON: " + esc(rawProblem(c)) + ". Until it is, the last " +
+          "version that was valid goes into the file.", i);
     });
 
-    Object.keys(g.labels).forEach(function (name) {
-      if (!targeted[name])
-        pushNote(out, "info", "Nothing jumps to <code>" + esc(name) + "</code>. That is fine if it " +
-          "is only a fall-through marker, and a typo somewhere if it is not.", g.labels[name]);
-    });
-
+    var cache = bag();
+    var viaLabel = bag();      /* what plays if another scene jumps to a label nothing here reaches */
     g.blocks.forEach(function (b) {
-      if (!b.reach)
-        pushNote(out, "warn", "Never reached — commands #" + b.from + "–" + b.to + ".", b.from);
-      b.out.forEach(function (e) {
-        if (e.to === -1 && !e.missing)
-          pushNote(out, "err", "Execution can run off the end of the scene here. A scene has to finish with a <code>jump</code> or an <code>end</code> — " +
-            "the engine treats falling off the end as an authoring error, warns, and returns to the title page.", b.to);
-      });
+      if (!b.reach && b.name) Object.keys(reachFrom(g, b.i, cache)).forEach(function (n) { viaLabel[n] = true; });
+    });
+    g.blocks.forEach(function (b) {
+      if (b.reach && b.name && !targeted[b.name])
+        pushNote(out, "info", "Nothing jumps to " + code(b.name) + ". That is fine if it only marks a " +
+          "place, and a typo somewhere if not.", b.from);
+      else if (!b.reach && b.name)
+        pushNote(out, "info", "Nothing in this scene reaches " + code(b.name) + ". That is fine if " +
+          "another scene jumps to it, and a typo somewhere if not.", b.from);
+      else if (!b.reach && !viaLabel[b.i])
+        pushNote(out, "warn", "The story never gets here" + (b.to > b.from ? ", up to and including " + no(b.to) : "") + ".", b.from);
     });
 
+    /* Loops without a way out are errors already. These have a condition in them. */
     g.spins.forEach(function (cycle) {
-      var names = cycle.map(function (b) { return b.name || "#" + b.from; }).join(" → ");
-      pushNote(out, "err", "Endless loop with nothing to tap through: " + esc(names) + " → " +
-        esc(cycle[0].name || "#" + cycle[0].from) + ". The engine calls the next command from " +
-        "inside the previous one, so a loop with no <code>say</code> or <code>choice</code> in it " +
-        "recurses until the stack gives out.", cycle[0].from);
+      if (!cycle.some(function (b) { return cmds[b.to].cmd === "jump_if" && cmds[b.to].condition; })) return;
+      var names = cycle.concat(cycle[0]).map(function (b) { return esc(blockLabel(g, b.i)); });
+      pushNote(out, "warn", "This can go round without waiting for the player: " + names.join(" → ") +
+        ". If the condition does not change on the way, the game crashes.", cycle[0].from);
     });
 
     /* --- per command ---------------------------------------------------- */
 
-    var planned = bag();
-    var speakers = bag();
+    var shown = bag();         /* sprites that an earlier command gave a picture */
+    var comments = [];
 
-    cmds.forEach(function (c, i) {
-      var spec = specFor(c.cmd);
-      if (!spec.impl) planned[c.cmd] = true;
+    scene.commands.forEach(function (c, i) {
+      if (!T.isPlainObject(c) || cmds[i].cmd === "__raw") return;
+      if (c.comment !== undefined) comments.push(no(i));
+
+      /* the form shows only the one the engine uses */
+      function both(object, used, other, where) {
+        if (object && object[used] && object[other] !== undefined)
+          pushNote(out, "info", where + "has both " + code(used) + " and " + code(other) + ". The engine " +
+            "uses " + code(used) + ".", i);
+      }
 
       if (c.cmd === "say") {
-        if (c.speaker.trim()) speakers[c.speaker.trim()] = true;
-        if (c._mode === "text" && !c.text.trim())
+        if (!c.text_key && !str(c.text).trim())
           pushNote(out, "warn", "An empty line of dialogue.", i);
-        if (c._mode === "key" && !c.text_key.trim())
-          pushNote(out, "warn", "No text key.", i);
+        both(c, "text_key", "text", "This ");
       }
 
-      if (c.cmd === "bg" && !c.image.trim())
-        pushNote(out, "warn", "No background image.", i);
-
-      if (c.cmd === "sprite") {
-        if (!c.id.trim())    pushNote(out, "warn", "No sprite id.", i);
-        if (!c.image.trim()) pushNote(out, "warn", "No sprite image.", i);
-        var p = c.position.trim();
-        if (p && ["left", "right", "center", "centre"].indexOf(p) === -1 && p.indexOf("%") === -1)
-          pushNote(out, "info", "Position <code>" + esc(p) + "</code> is not one of " +
-            "left/right/center and has no percent sign, so the engine centres the sprite.", i);
-
-        /* Mirrors beginSpritePipeline() in GameEngine.js: the path guard and the extension
-           check both make the engine refuse the sprite, so they are errors, not warnings.
-           Checked on the raw value — the engine does not trim. */
-        var img = c.image;
-        if (img.trim()) {
-          var dot = img.lastIndexOf(".");
-          var ext = dot <= 0 ? "" : img.substring(dot + 1).toLowerCase();
-          if (img.indexOf("..") !== -1 || img.charAt(0) === "/" || img.indexOf("\\") !== -1)
-            pushNote(out, "err", "Sprite image <code>" + esc(img) + "</code> is refused by the " +
-              "engine: the path must be relative to <code>assets/sprites/</code>, without " +
-              "<code>..</code>, a leading <code>/</code> or a backslash.", i);
-          else if (["png", "jpg", "jpeg", "json"].indexOf(ext) === -1)
-            pushNote(out, "err", "Sprite image <code>" + esc(img) + "</code> is refused by the " +
-              "engine: it expects <code>.png</code>, <code>.jpg</code>, <code>.jpeg</code> " +
-              "or a <code>.json</code> sprite object.", i);
-          else if (img.indexOf("sprites/") === 0 || img.indexOf("assets/") === 0)
-            pushNote(out, "warn", "<code>" + esc(img) + "</code> — sprite paths are relative to " +
-              "<code>assets/sprites/</code>, which the engine adds itself, so this looks in " +
-              "<code>assets/sprites/" + esc(img) + "</code>.", i);
-        }
+      if (c.cmd === "bg") {
+        if (c.file === undefined)
+          pushNote(out, "warn", "No <code>file</code>. The engine cannot handle that: the story stops here.", i);
+        else if (c.file === "")
+          pushNote(out, "info", "No file, so this takes the background away.", i);
+        else checkPath(c.file, "bg/", i, out);
       }
 
+      if (c.cmd === "sprite") checkSprite(c, i, shown, out);
+      if (c.cmd === "sprite_remove") {
+        shown[c.id] = false;
+        if (!str(c.id).trim()) pushNote(out, "warn", "No sprite id.", i);
+      }
       if (AUDIO_CHANNEL[c.cmd]) checkAudio(c, i, out);
 
-      if (c._note) pushNote(out, "info", c._note, i);
-
-      ["image", "file"].forEach(function (k) {
-        if (AUDIO_CHANNEL[c.cmd]) return;   /* checkAudio: those resolve under assets/audio/ */
-        if (c.cmd === "sprite" && k === "image") return;   /* own rules above */
-        var v = str(c[k]).trim();
-        if (!v) return;
-        if (v.charAt(0) === "/" || v.indexOf("assets/") === 0)
-          pushNote(out, "warn", "<code>" + esc(v) + "</code> — paths are relative to " +
-            "<code>assets/</code>, which the engine adds itself.", i);
-      });
-
-      if (c.cmd === "set") {
-        if (!c["var"].trim()) pushNote(out, "warn", "Sets no variable.", i);
-        else if (!NAME_RE.test(c["var"].trim()))
-          pushNote(out, "warn", "<code>" + esc(c["var"]) + "</code> cannot be used in " +
-            "text — <code>%name%</code> only matches letters, digits and underscores.", i);
-        if (c._src !== "value" && !c.from[c._src].trim())
-          pushNote(out, "warn", "Takes its value from a " + c._src + " with no name.", i);
-        if (c._src === "var" && c.from["var"] && !knownVar(c.from["var"]))
-          pushNote(out, "warn", "Reads <code>" + esc(c.from["var"]) + "</code>, which " +
-            "nothing in this scene sets" + (manifest ? " and the manifest does not declare" : "") + ".", i);
-        if (c._src === "setting" && c.from.setting && manifest && !knownSetting(c.from.setting))
-          pushNote(out, "warn", "Reads the setting <code>" + esc(c.from.setting) +
-            "</code>, which the manifest does not declare.", i);
+      if (c.cmd === "style") {
+        if (["textbox", "choice", "hud"].indexOf(c.category) === -1)
+          pushNote(out, "warn", "Unknown category " + code(str(c.category)) + ", so the style does not change.", i);
+        else if (!c.style)
+          pushNote(out, "info", "No style id, so this goes back to the engine default.", i);
+        else if (T.styleIdProblem(c.style))
+          pushNote(out, "warn", T.styleIdProblem(c.style), i);
       }
 
-      if (c.cmd === "choice") {
-        if (!c.options.length)
-          pushNote(out, "err", "A choice with no options.", i);
-        else {
-          var unconditional = c.options.some(function (o) { return !condTo(o.condition); });
-          if (!unconditional)
-            pushNote(out, "warn", "Every option of this choice is conditional. If they all evaluate " +
-              "false the engine warns and skips the whole choice, and the player never sees it.", i);
-          c.options.forEach(function (o, n) {
-            var txt = o._mode === "key" ? o.text_key : o.text;
-            if (!str(txt).trim())
-              pushNote(out, "warn", "Option " + (n + 1) + " has no text.", i);
+      if (c.cmd === "jump_if") checkValue(c.condition, "The condition: ", i, out);
+
+      function checkEffect(set, where) {
+        if (set["var"] && !NAME_RE.test(set["var"]))
+          pushNote(out, "info", where + code(set["var"]) + " cannot be used in text — <code>%name%</code> " +
+            "only works with letters, digits and underscores.", i);
+        if (!set.from && set.value === undefined)
+          pushNote(out, "warn", where + "no value, so nothing changes.", i);
+        both(set, "from", "value", where || "This ");
+      }
+      if (c.cmd === "set") checkEffect(c, "");
+
+      if (c.cmd === "choice" && c.options) {
+        if (c.options.length && c.options.every(function (o) { return o.condition; }))
+          pushNote(out, "warn", "Every option of this choice is conditional. If they are all false " +
+            "the engine warns and skips the whole choice, and the player never sees it.", i);
+        c.options.forEach(function (o, n) {
+          var where = "Option " + (n + 1);
+          if (!o.text_key && !str(o.text).trim()) pushNote(out, "warn", where + " has no text.", i);
+          both(o, "text_key", "text", where + " ");
+          checkValue(o.condition, where + ": ", i, out);
+          (o.effects || []).forEach(function (fx, m) {
+            checkEffect(fx, where + ", effect " + (m + 1) + ": ");
           });
-        }
+        });
       }
-
-      if (c.cmd === "jump_if" && !condTo(c.condition))
-        pushNote(out, "warn", "No condition, so this always jumps — the same as a " +
-          "plain <code>jump</code>.", i);
-
-      if (c.cmd === "style" && !c.style.trim())
-        pushNote(out, "warn", "Names no style id.", i);
-      else if (c.cmd === "style" && T.styleIdProblem(c.style))
-        pushNote(out, "warn", T.styleIdProblem(c.style), i);
-
-      if (c.cmd === "__raw") {
-        try { JSON.parse(c._text); }
-        catch (x) { pushNote(out, "err", "Not valid JSON: " + esc(x.message), i); }
-      }
-
-      /* conditions and effects everywhere */
-      collectConditions(c).forEach(function (cd) {
-        if (!cd.name.trim()) return;
-        if (cd._src === "setting" && manifest && !knownSetting(cd.name))
-          pushNote(out, "warn", "Tests the setting <code>" + esc(cd.name) + "</code>, " +
-            "which the manifest does not declare. An unknown setting reads as undefined and the " +
-            "condition comes out false.", i);
-        if (cd._src === "var" && !knownVar(cd.name))
-          pushNote(out, "warn", "Tests <code>" + esc(cd.name) + "</code>, which nothing " +
-            "in this scene sets" + (manifest ? " and the manifest does not declare" : "") +
-            ". An undefined variable makes the condition false.", i);
-        if (cd._src === "flag" && manifest && !knownVar(cd.name) && !knownSetting(cd.name))
-          pushNote(out, "warn", "Tests the flag <code>" + esc(cd.name) + "</code>, which " +
-            "is neither a declared variable nor a setting. A flag looks in both and comes out " +
-            "false when it finds neither.", i);
-        if (cd.op && manifest && cd._src === "var" && declaredVars[cd.name]) {
-          var want = declaredVars[cd.name];
-          var got  = cd._vtype === "number" ? "number" : cd._vtype === "bool" ? "bool" : "string";
-          var wantKind = (want === "int" || want === "float") ? "number" : want;
-          if (wantKind && wantKind !== got)
-            pushNote(out, "warn", "Compares <code>" + esc(cd.name) + "</code> (declared " +
-              "<code>" + esc(want) + "</code>) against a " + got + ". Comparison is strict, so this " +
-              "is never equal.", i);
-        }
-      });
-
-      collectEffects(c).forEach(function (fx) {
-        if (fx["var"] && !NAME_RE.test(fx["var"]))
-          pushNote(out, "warn", "Effect on <code>" + esc(fx["var"]) + "</code> — that " +
-            "name cannot be used in text.", i);
-        if (fx["var"] && manifest && declaredVars[fx["var"]] === undefined && !written[fx["var"]])
-          pushNote(out, "info", "Changes <code>" + esc(fx["var"]) + "</code>, which the " +
-            "manifest does not declare. It still works — it just starts undefined, and " +
-            "<code>mul</code> on it gives 0.", i);
-      });
-
-      /* %interpolation% */
-      textsOf(c).forEach(function (txt) {
-        var m;
-        INTERP_RE.lastIndex = 0;
-        while ((m = INTERP_RE.exec(txt)) !== null) {
-          var n = m[1];
-          if (knownVar(n) || knownSetting(n)) continue;
-          if (!manifest) continue;
-          pushNote(out, "warn", "Writes <code>%" + esc(n) + "%</code>, which is neither " +
-            "a declared variable nor a setting. The engine leaves it on screen as written.", i);
-        }
-      });
     });
 
-    if (Object.keys(planned).length)
-      pushNote(out, "info", "Uses commands the engine does not run yet: <code>" +
-        Object.keys(planned).map(esc).join("</code>, <code>") + "</code>. They are logged and " +
-        "skipped, so the scene still plays — those beats just do nothing.");
-
-    /* anything this generator has no editor for still ends up in the file */
-    var kept = bag(), rawCmds = bag();
-    cmds.forEach(function (c) {
-      if (c.cmd === "__raw") {
-        var parsed = null;
-        try { parsed = JSON.parse(c._text); } catch (x) { /* already reported */ }
-        if (parsed && parsed.cmd) rawCmds[String(parsed.cmd)] = true;
-        return;
-      }
-      Object.keys(c._extra || {}).forEach(function (k) { kept[k] = true; });
-      if (c.cmd === "choice") c.options.forEach(function (o) {
-        Object.keys(o._extra || {}).forEach(function (k) { kept[k] = true; });
-      });
-    });
-    Object.keys(extras).forEach(function (k) { kept[k] = true; });
-    if (Object.keys(rawCmds).length)
-      pushNote(out, "info", "Commands with no editor here, kept exactly as you loaded them: " +
-        "<code>" + Object.keys(rawCmds).map(esc).join("</code>, <code>") + "</code>.");
-    if (Object.keys(kept).length)
-      pushNote(out, "info", "Keys this generator does not model, written back unchanged: <code>" +
-        Object.keys(kept).map(esc).join("</code>, <code>") + "</code>.");
+    if (scene.comment !== undefined) comments.unshift("the top of the file");
+    if (comments.length)
+      pushNote(out, "info", "Your <code>comment</code> is kept in the file (" + comments.join(", ") +
+        "). It is not editable here.");
 
     if (!manifest)
-      pushNote(out, "info", "No manifest loaded, so variable and setting names are not checked " +
-        "against your game.");
+      pushNote(out, "info", "No game.json loaded, so variables and settings are not checked.");
     if (!Object.keys(siblings).length)
       pushNote(out, "info", "No other scenes loaded, so jumps to another scene are not checked.");
 
     if (manifest && manifest.entry && manifest.entry === sceneId.trim())
-      pushNote(out, "info", "This is the entry scene named in the manifest.");
-
-    /* speaker datalist comes free from the same walk */
-    fillList("dlSpeaker", Object.keys(speakers));
+      pushNote(out, "info", "This is the entry scene named in game.json.");
 
     paint(out);
   }
@@ -2193,11 +2293,12 @@
   function paint(list) {
     noticeBox.innerHTML = "";
     var order = { err: 0, warn: 1, info: 2 };
-    list.sort(function (a, b) { return order[a.level] - order[b.level]; });
+    function place(n) { return n.at === undefined ? cmds.length : n.at; }
+    list.sort(function (a, b) { return order[a.level] - order[b.level] || place(a) - place(b); });
     list.forEach(function (n) {
       var p = elt("p", "notice " + (n.level === "info" ? "" : n.level === "err" ? "err" : "warn"));
-      if (n.at !== undefined && n.at !== null) {
-        var b = elt("button", "goto", "#" + n.at);
+      if (n.at !== undefined) {
+        var b = elt("button", "goto", no(n.at));
         b.type = "button";
         b.addEventListener("click", function () { focusCommand(n.at); });
         p.appendChild(b);
@@ -2208,26 +2309,6 @@
       noticeBox.appendChild(p);
     });
     if (!list.length) noticeBox.appendChild(elt("p", "notice", "Nothing to report."));
-  }
-
-  function collectConditions(c) {
-    var out = [];
-    if (c.cmd === "jump_if" && c.condition) out.push(c.condition);
-    if (c.cmd === "choice") c.options.forEach(function (o) { if (o.condition) out.push(o.condition); });
-    return out;
-  }
-  function collectEffects(c) {
-    var out = [];
-    if (c.cmd === "choice") c.options.forEach(function (o) {
-      o.effects.forEach(function (fx) { out.push(fx); });
-    });
-    return out;
-  }
-  function textsOf(c) {
-    var out = [];
-    if (c.cmd === "say") { out.push(c.text); out.push(c.speaker); }
-    if (c.cmd === "choice") c.options.forEach(function (o) { out.push(o.text); });
-    return out.filter(function (s) { return str(s).indexOf("%") !== -1; });
   }
 
   /* ------------------------------------------------------------ read view */
@@ -2247,8 +2328,8 @@
      that is not a say — `end`, and any command this generator has no editor
      for — always shows: a command the tool cannot read for you is exactly the
      thing a reader should be told about rather than quietly shown nothing. */
-  var QUIET = { set: 1, style: 1, show_hud: 1, bg: 1, sprite: 1, sprite_remove: 1,
-                wait: 1, audio_bg: 1, audio_fx: 1, audio_loop: 1, audio_voice: 1 };
+  var QUIET = { set: 1, style: 1, hud: 1, bg: 1, sprite: 1, sprite_remove: 1,
+                wait: 1, audio_music: 1, audio_sfx: 1, audio_ambience: 1, audio_voice: 1 };
 
   /* every block reachable from n, n itself included. Externals are not blocks
      and drop out here, which is what makes them dead ends for the walk. */
@@ -2272,7 +2353,7 @@
   function blockLabel(g, n) {
     var b = g.blocks[n];
     if (!b) return "block " + n;
-    return b.name || ("#" + b.from + (b.to > b.from ? "–" + b.to : ""));
+    return b.name || blockRange(b);
   }
 
   function renderProse(g, host, opts) {
@@ -2295,7 +2376,7 @@
     var sec = elt("div", "rd-orphans");
     sec.appendChild(elt("h3", null, "Never reached from the start"));
     sec.appendChild(elt("p", "rd-orphan-note", "Nothing in the scene arrives at these, so none " +
-      "of it plays. They are listed in file order, each walked on its own."));
+      "of it plays, unless another scene jumps to one of the labels. They are listed in file order, each walked on its own."));
     left.forEach(function (n) { if (!ctx.done[n]) emitRun(ctx, n, bag(), sec); });
     host.appendChild(sec);
   }
@@ -2372,8 +2453,8 @@
     var h = elt("div", "rd-head");
     h.setAttribute("data-i", b.from);
     h.appendChild(elt("span", "nm", b.name || (labelled ? "(unnamed label)" : "scene start")));
-    h.appendChild(elt("span", "n", "#" + b.from + (b.to > b.from ? "–" + b.to : "")));
-    h.title = "#" + b.from + " — open in the editor";
+    h.appendChild(elt("span", "n", blockRange(b)));
+    h.title = no(b.from) + " — open in the editor";
     h.addEventListener("click", function () { ctx.pick(b.from); });
     return h;
   }
@@ -2394,7 +2475,7 @@
     } else {
       line.textContent = c.text;
     }
-    line.title = "#" + i + " — open in the editor";
+    line.title = no(i) + " — open in the editor";
     line.addEventListener("click", function () { ctx.pick(i); });
     return line;
   }
@@ -2406,7 +2487,7 @@
     m.setAttribute("data-i", i);
     m.appendChild(elt("span", "k", spec.title));
     m.appendChild(elt("span", null, clip(spec.summary(c), 160)));
-    m.title = "#" + i + " — open in the editor";
+    m.title = no(i) + " — open in the editor";
     m.addEventListener("click", function () { ctx.pick(i); });
     return m;
   }
@@ -2449,7 +2530,7 @@
     fh.appendChild(elt("span", null, isChoice
       ? outs.length + (outs.length === 1 ? " option" : " options") + ", the player picks one"
       : "the scene splits on a condition"));
-    fh.title = "#" + b.to + " — open in the editor";
+    fh.title = no(b.to) + " — open in the editor";
     fh.addEventListener("click", function () { ctx.pick(b.to); });
     box.appendChild(fh);
 
@@ -2477,7 +2558,7 @@
       h.appendChild(elt("span", "opt", "“" + txt + "”"));
       /* the marker says an option carries state, and stops there — spelling the
          variables out in the middle of the prose is the map's job, not this */
-      if (opt.condition && str(opt.condition.name).trim()) {
+      if (opt.condition) {
         var cf = elt("span", "flag", "conditional");
         cf.title = "shown only when " + condText(opt.condition);
         h.appendChild(cf);
@@ -2492,7 +2573,7 @@
       h.appendChild(elt("span", "opt", e.tag || "otherwise"));
     }
     h.appendChild(whereTo(ctx, e));
-    h.title = "#" + at + " — open in the editor";
+    h.title = no(at) + " — open in the editor";
     h.addEventListener("click", function () { ctx.pick(at); });
     return h;
   }
@@ -2517,7 +2598,7 @@
     p.appendChild(elt("span", "nm", blockLabel(ctx.g, n)));
     p.appendChild(elt("span", "note",
       already ? "read that again from above" : "where the branches join, below"));
-    p.title = "#" + at + " — open in the editor";
+    p.title = no(at) + " — open in the editor";
     p.addEventListener("click", function () { ctx.pick(at); });
     return p;
   }
@@ -2527,7 +2608,7 @@
     if (e.missing) {
       p.appendChild(elt("span", "arr", "✗"));
       p.appendChild(elt("span", "nm", e.missing));
-      p.appendChild(elt("span", "note", "no label of that name in this scene — the engine warns and reads on"));
+      p.appendChild(elt("span", "note", "no label of that name in this scene, so the game does not start"));
     } else if (e.ext) {
       p.appendChild(elt("span", "arr", "→"));
       p.appendChild(elt("span", "nm", e.name));
@@ -2535,7 +2616,7 @@
     } else {
       p.appendChild(elt("span", "arr", "✗"));
       p.appendChild(elt("span", "nm", "off the end of the scene"));
-      p.appendChild(elt("span", "note", "nothing follows — the engine warns and returns to the title page"));
+      p.appendChild(elt("span", "note", "a scene has to finish with a jump or an end, so the game does not start"));
     }
     return p;
   }
@@ -2596,27 +2677,24 @@
   }
 
   function refreshLists() {
-    var vars = [], settings = [], labels = [], scenes = [], sprites = [], loops = [];
-    if (manifest) {
-      vars = Object.keys(manifest.vars);
-      settings = Object.keys(manifest.settings);
-    }
+    var vars = [], settings = [], labels = [], scenes = [], sprites = [], ambience = [], speakers = [];
+    if (manifest) Object.keys(manifest.names).forEach(function (n) {
+      (manifest.names[n] === "variable" ? vars : settings).push(n);
+    });
     cmds.forEach(function (c) {
       if (c.cmd === "set" && c["var"]) vars.push(c["var"]);
       if (c.cmd === "label" && c.label) labels.push(c.label);
       if (c.cmd === "sprite" && c.id) sprites.push(c.id);
-      if (c.cmd === "audio_loop" && c.action === "start" && c.id) loops.push(c.id);
+      if (c.cmd === "say" && c.speaker.trim()) speakers.push(c.speaker.trim());
+      if (c.cmd === "audio_ambience" && c.action === "play" && c.id) ambience.push(c.id);
       if (c.cmd === "choice") c.options.forEach(function (o) {
         o.effects.forEach(function (fx) { if (fx["var"]) vars.push(fx["var"]); });
       });
     });
     scenes = Object.keys(siblings);
     cmds.forEach(function (c) {
-      if ((c.cmd === "jump" || c.cmd === "jump_if") && c._t.kind === "scene" && c._t.name)
-        scenes.push(c._t.name);
-      if (c.cmd === "choice") c.options.forEach(function (o) {
-        if (o._t.kind === "scene" && o._t.name) scenes.push(o._t.name);
-      });
+      if (c._t) scenes.push(c._t.scene);
+      if (c.cmd === "choice") c.options.forEach(function (o) { scenes.push(o._t.scene); });
     });
     fillList("dlVar", vars);
     fillList("dlSetting", settings);
@@ -2624,7 +2702,8 @@
     fillList("dlLabel", labels);
     fillList("dlScene", scenes);
     fillList("dlSprite", sprites);
-    fillList("dlLoop", loops);
+    fillList("dlAmbience", ambience);
+    fillList("dlSpeaker", speakers);
   }
 
   /* ---------------------------------------------------------------- render */
@@ -2682,75 +2761,103 @@
 
   /* ------------------------------------------------------------ load files */
 
+  /* The form can show a command if every part of it is the kind of thing the engine expects
+     there. If not (options that are not a list, say) it is shown as JSON, so nothing is lost. */
+  function fitsForm(c) {
+    function object(v)     { return !v || T.isPlainObject(v); }
+    function objects(list) { return !list || (Array.isArray(list) && list.every(T.isPlainObject)); }
+    function effect(fx)    { return object(fx.from); }
+
+    if (!T.isPlainObject(c) || specFor(c.cmd).hidden) return false;
+    if (c.cmd === "set")     return effect(c);
+    if (c.cmd === "jump_if") return object(c.condition);
+    if (c.cmd === "choice")  return objects(c.options) && (c.options || []).every(function (o) {
+      return object(o.condition) && objects(o.effects) && (o.effects || []).every(effect);
+    });
+    return true;
+  }
+
   function entryFromJson(c) {
-    if (!T.isPlainObject(c)) return SPECS.__raw.from(c);
+    if (!fitsForm(c)) return SPECS.__raw.from(c);
     var spec = specFor(c.cmd);
-    if (spec.hidden) return SPECS.__raw.from(c);
-    return spec.from(c);
+    return remember(spec.from(c), c, spec.to);
+  }
+
+  /* "scene_0002.json" and a second download, "scene_0002 (1).json", are both scene_0002 */
+  function fileStem(filename) {
+    return str(filename).replace(/\.json$/i, "").replace(/ ?\(\d+\)$/, "");
   }
 
   function loadSceneFile(data, filename) {
     if (!T.isPlainObject(data) || !Array.isArray(data.commands)) {
-      alert("That file has no \"commands\" array, so it is not a VNgine scene.");
+      alert("That file has no \"commands\" list, so it is not a VNgine scene.");
       return;
     }
-    sceneId = str(data.id) || str(filename).replace(/\.json$/i, "") || "scene_0001";
+    openedAs = fileStem(filename);
+    sceneId = str(data.id) || openedAs || "scene_0001";
     sceneIdEl.value = sceneId;
     cmds = data.commands.map(entryFromJson);
-    extras = takeExtras(data, ["id", "commands"]);
+    sceneFile = {};
+    sceneFile = remember({}, data, buildScene);
     selected = -1;
     redraw();
   }
 
+  /* names holds every variable and setting, like collectNames() in GameCheck.js:
+     names.panic = "variable", names.difficulty = "dropdown" */
   function readManifest(data) {
     if (!T.isPlainObject(data)) { alert("That is not a manifest."); return; }
-    var vars = bag(), settings = bag();
-    if (T.isPlainObject(data.variables))
-      Object.keys(data.variables).forEach(function (k) {
-        var v = data.variables[k];
-        vars[k] = T.isPlainObject(v) && v.type ? String(v.type) : "";
-      });
-    ["toggles", "dropdowns", "textfields", "sliders"].forEach(function (name) {
-      if (!T.isPlainObject(data[name])) return;
-      Object.keys(data[name]).forEach(function (k) {
-        settings[k] = name === "toggles" ? "bool"
-                    : name === "sliders" ? "int" : "string";
+    var names = bag(), types = bag();
+    [["variables", "variable"], ["toggles", "toggle"], ["dropdowns", "dropdown"],
+     ["sliders", "slider"], ["text_fields", "text field"]].forEach(function (section) {
+      Object.keys(data[section[0]] || {}).forEach(function (k) {
+        if (names[k] === undefined) names[k] = section[1];
       });
     });
+    Object.keys(data.variables || {}).forEach(function (k) {
+      types[k] = T.isPlainObject(data.variables[k]) ? str(data.variables[k].type) : "";
+    });
+    /* the engine makes this variable itself if it is not declared */
+    var saveName = data.save_label_variable;
+    if (saveName && names[saveName] === undefined) names[saveName] = "variable";
+
     /* Same rule as Settings._applyManifest(): an override's hidden wins, else the engine's. */
     var overrides = T.isPlainObject(data.audio_channels) ? data.audio_channels : {};
     var hiddenChannels = window.AUDIO_CHANNELS.filter(function (ch) {
       var o = T.isPlainObject(overrides[ch.key]) ? overrides[ch.key] : {};
       return o.hidden !== undefined ? !!o.hidden : ch.hidden;
     }).map(function (ch) { return ch.key; });
-    manifest = { title: str(data.title) || "game.json", vars: vars, settings: settings,
+    manifest = { title: str(data.title) || "game.json", names: names, types: types,
                  entry: str(data.entry_scene), hiddenChannels: hiddenChannels };
     render();
     renderChips();
   }
 
+  /* The engine finds a scene by its file name, so that is the name it gets here. */
   function readSibling(data, filename) {
     if (!T.isPlainObject(data) || !Array.isArray(data.commands)) return false;
-    var id = str(data.id) || str(filename).replace(/\.json$/i, "");
-    var labels = [];
-    data.commands.forEach(function (c) {
-      if (T.isPlainObject(c) && c.cmd === "label" && c.label) labels.push(String(c.label));
+    var labels = bag();
+    data.commands.forEach(function (c, i) {
+      if (T.isPlainObject(c) && c.cmd === "label") labels[c.label] = i;
     });
-    siblings[id] = { labels: labels, file: filename };
+    siblings[fileStem(filename)] = { commands: data.commands, labels: labels };
     return true;
   }
 
   function renderChips() {
     chipBox.innerHTML = "";
     function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
+    var names = manifest ? Object.keys(manifest.names) : [];
+    var vars  = names.filter(function (n) { return manifest.names[n] === "variable"; });
     var m = elt("span", "chip" + (manifest ? " on" : ""),
       manifest ? "manifest: " + manifest.title + " — " +
-                 plural(Object.keys(manifest.vars).length, "variable", "variables") + ", " +
-                 plural(Object.keys(manifest.settings).length, "setting", "settings")
+                 plural(vars.length, "variable", "variables") + ", " +
+                 plural(names.length - vars.length, "setting", "settings")
                : "no manifest");
     chipBox.appendChild(m);
     Object.keys(siblings).sort().forEach(function (id) {
-      chipBox.appendChild(elt("span", "chip on", id + " — " + siblings[id].labels.length + " labels"));
+      chipBox.appendChild(elt("span", "chip on", id + " — " +
+        plural(Object.keys(siblings[id].labels).length, "label", "labels")));
     });
     if (!Object.keys(siblings).length) chipBox.appendChild(elt("span", "chip", "no other scenes"));
   }
@@ -2766,26 +2873,37 @@
       if (line.charAt(0) === "@") {
         var bits = line.slice(1).split(/\s+/);
         var head = (bits.shift() || "").toLowerCase();
+        var rest = bits.slice(1).join(" ");
         var e = null;
         if (head === "label" && bits[0])      { e = SPECS.label.make(); e.label = bits[0]; }
-        else if (head === "jump" && bits[0])  { e = SPECS.jump.make();  e._t = { kind: "label", name: bits[0] }; }
-        else if (head === "scene" && bits[0]) { e = SPECS.jump.make();  e._t = { kind: "scene", name: bits[0] }; }
-        else if (head === "bg" && bits[0])    { e = SPECS.bg.make(); e.image = bits[0];
+        else if (head === "jump" && bits[0])  { e = SPECS.jump.make();  e._t = toLabel(bits[0]); }
+        else if (head === "scene" && bits[0]) { e = SPECS.jump.make();
+                                                e._t = { kind: "scene", scene: bits[0], label: bits[1] || "" }; }
+        else if (head === "bg" && bits[0])    { e = SPECS.bg.make(); e.file = bits[0];
                                                 if (bits[1]) e.transition = bits[1]; }
-        else if (head === "sprite" && bits[1]) { e = SPECS.sprite.make(); e.id = bits[0];
-                                                 e.image = bits[1]; e.position = bits[2] || "center"; }
+        else if (head === "sprite" && bits[1]) {
+          /* a file, a position, or a file and then a position */
+          var moveOnly = isPosition(rest);
+          e = SPECS.sprite.make();
+          e.id = bits[0];
+          e.file = moveOnly ? "" : bits[1];
+          e.position = moveOnly ? rest : bits.slice(2).join(" ");
+        }
         else if (head === "remove" && bits[0]) { e = SPECS.sprite_remove.make(); e.id = bits[0]; }
-        else if (head === "set" && bits[2] !== undefined) {
+        else if (head === "set" && bits[1]) {
+          /* @set panic 6, or with an op: @set panic add 6 */
           e = SPECS.set.make();
           e["var"] = bits[0];
-          e.op = ["set", "add", "sub", "mul"].indexOf(bits[1]) === -1 ? "set" : bits[1];
-          var rest = bits.slice(2).join(" ");
+          if (SET_OPS.indexOf(bits[1]) !== -1 && bits.length > 2) {
+            e.op = bits[1];
+            rest = bits.slice(2).join(" ");
+          }
           if (rest === "true" || rest === "false") { e._vtype = "bool"; e.value = rest === "true"; }
-          else if (rest !== "" && !isNaN(Number(rest))) { e._vtype = "number"; e.value = Number(rest); }
+          else if (!isNaN(Number(rest))) { e._vtype = "number"; e.value = Number(rest); }
           else { e._vtype = "string"; e.value = rest; }
         }
         else if (head === "style" && bits[1]) { e = SPECS.style.make(); e.category = bits[0]; e.style = bits[1]; }
-        else if (head === "wait" && bits[0])  { e = SPECS.wait.make(); e.ms = num(bits[0], 500); }
+        else if (head === "wait" && bits[0])  { e = SPECS.wait.make(); e.duration = bits[0]; }
         else if (head === "end")              { e = SPECS.end.make(); }
 
         if (e) out.push({ entry: e });
@@ -2874,10 +2992,10 @@
     var n = freeLabel("branch").split("_").pop();
     var thenL = "then_" + n, elseEnd = "after_" + n;
     var j = SPECS.jump_if.make();
-    j._t = { kind: "label", name: thenL };
+    j._t = toLabel(thenL);
     var elseSay = say("", "…what happens when the condition is false.");
     var back = SPECS.jump.make();
-    back._t = { kind: "label", name: elseEnd };
+    back._t = toLabel(elseEnd);
     var lab = SPECS.label.make(); lab.label = thenL;
     var thenSay = say("", "…what happens when it is true.");
     var end = SPECS.label.make(); end.label = elseEnd;
@@ -2894,16 +3012,16 @@
       var lab = "choice_" + n + "_" + k;
       var o = newOption();
       o.text = "Option " + k;
-      o._t = { kind: "label", name: lab };
+      o._t = toLabel(lab);
       ch.options.push(o);
 
       var l = SPECS.label.make(); l.label = lab;
       var s = say("", "…what option " + k + " leads to.");
-      var j = SPECS.jump.make(); j._t = { kind: "label", name: endL };
+      var j = SPECS.jump.make(); j._t = toLabel(endL);
       body.push(l, s, j);
     }
     var guard = SPECS.jump.make();
-    guard._t = { kind: "label", name: endL };
+    guard._t = toLabel(endL);
     var end = SPECS.label.make(); end.label = endL;
     insertAll([ch, guard].concat(body, [end]));
   }
@@ -2914,7 +3032,7 @@
     var l = SPECS.label.make(); l.label = top;
     var s = say("", "…the line the player sees each time round.");
     var j = SPECS.jump_if.make();
-    j._t = { kind: "label", name: top };
+    j._t = toLabel(top);
     insertAll([l, s, j]);
   }
 
@@ -2922,9 +3040,8 @@
     var n = freeLabel("branch").split("_").pop();
     var skip = "skip_" + n;
     var j = SPECS.jump_if.make();
-    j.condition = newCondition();
     j.condition._src = "setting";
-    j._t = { kind: "label", name: skip };
+    j._t = toLabel(skip);
     var s = say("", "…the part that is skipped when the setting is on.");
     var end = SPECS.label.make(); end.label = skip;
     insertAll([j, s, end]);
@@ -2937,7 +3054,7 @@
     var spec = SPECS[k];
     var b = elt("button", spec.impl ? "" : "planned", spec.title);
     b.type = "button";
-    b.title = spec.impl ? "" : "The engine does not run this command yet — it is logged and skipped.";
+    b.title = spec.impl ? "" : "Planned: the engine does not know this command yet and skips it.";
     b.addEventListener("click", function () {
       addCommand(k, selected >= 0 ? selected + 1 : cmds.length);
     });
@@ -2988,13 +3105,18 @@
   document.getElementById("siblingInput").addEventListener("change", function (e) {
     var files = Array.prototype.slice.call(e.target.files);
     e.target.value = "";
-    var left = files.length;
+    var left = files.length, refused = [];
     if (!left) return;
     files.forEach(function (f) {
       var r = new FileReader();
       r.onload = function () {
-        try { readSibling(JSON.parse(r.result), f.name); } catch (x) { /* skipped */ }
-        if (--left === 0) { renderChips(); render(); }
+        var ok = false;
+        try { ok = readSibling(JSON.parse(r.result), f.name); } catch (x) { /* not valid JSON */ }
+        if (!ok) refused.push(f.name);
+        if (--left > 0) return;
+        renderChips();
+        render();
+        if (refused.length) alert("Not loaded, because these are not VNgine scenes:\n" + refused.join("\n"));
       };
       r.readAsText(f);
     });
@@ -3002,7 +3124,7 @@
 
   document.getElementById("clearContext").addEventListener("click", function () {
     manifest = null;
-    siblings = {};
+    siblings = bag();
     renderChips();
     render();
   });
@@ -3011,7 +3133,8 @@
     sceneId = "scene_0001";
     sceneIdEl.value = sceneId;
     cmds = starter();
-    extras = {};
+    sceneFile = {};
+    openedAs = "";
     selected = -1;
     redraw();
   });
@@ -3041,10 +3164,10 @@
   /* ------------------------------------------------------------- start up */
 
   function starter() {
-    var bg = SPECS.bg.make(); bg.image = "bg/centre_exterior_evening.png";
+    var bg = SPECS.bg.make(); bg.file = "centre_exterior_evening.png";
     var s1 = say("", "You are at your local community centre.");
     var s2 = say("Liisa", "There you are. I was starting to wonder.");
-    var j  = SPECS.jump.make(); j._t = { kind: "scene", name: "scene_0002" };
+    var j  = SPECS.jump.make(); j._t = { kind: "scene", scene: "scene_0002", label: "" };
     return [bg, s1, s2, j];
   }
 

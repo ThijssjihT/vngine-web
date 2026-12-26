@@ -57,6 +57,11 @@ window.AUDIO_CHANNELS = [
   { key: "text_sfx",   label: "Text sounds",   defaultVolume: 40,  hidden: true  }
 ];
 
+/* How long a fade takes when a command has no fade_duration, in milliseconds, mirrored from
+   defaultAudioFadeDurations in qml/engine/components/Constants.js. musicCrossfade is for the
+   play action of audio_music, musicFade for every other action, ambience included. */
+window.AUDIO_FADE_DURATIONS = { musicCrossfade: 800, musicFade: 800 };
+
 /* How the engine shows a language code on the settings page, mirrored from languageNames in
    qml/engine/components/Constants.js. A code that is not listed is shown as the code itself. */
 window.LANGUAGE_NAMES = {
