@@ -30,7 +30,7 @@
         </div>
         <p class="hint" style="grid-column:1/-1">Saved as <code id="savePath"></code>. This same
         path, relative to <code>assets/sprites/</code>, is what the scene's <code>sprite</code>
-        command names as <code>image</code>.</p>
+        command names as <code>file</code>.</p>
       </fieldset>
 
       <fieldset>
@@ -86,7 +86,7 @@
         start together and run independently. A <code>loop</code> repeats; a <code>once</code>
         runs through and then holds its last step for good. A part that never changes, such as
         a body, is a one-step <code>once</code>. Durations are in milliseconds;
-        <code>randomize</code> adds or subtracts up to that much, drawn fresh each time the step
+        <code>variation</code> adds or subtracts up to that much, drawn fresh each time the step
         comes round.</p>
         <div id="animList"></div>
         <div class="btn-row">
@@ -159,7 +159,7 @@
           <option value="1" selected>1×</option>
           <option value="2">2×</option>
         </select>
-        <label class="check"><input type="checkbox" id="randomOn" checked> randomize</label>
+        <label class="check"><input type="checkbox" id="randomOn" checked> variation</label>
         <label class="check"><input type="checkbox" id="boundsOn"> bounds</label>
         <span class="so-clock" id="clock">0.0 s</span>
       </div>
@@ -207,8 +207,8 @@
      written back unchanged — the engine ignores it. */
   var LAYER_KEYS = ["id", "z"];
   var ASSET_KEYS = ["id", "layer", "file"];
-  var ANIM_KEYS  = ["animationId", "type", "steps"];
-  var STEP_KEYS  = ["id", "duration", "randomize"];
+  var ANIM_KEYS  = ["id", "type", "steps"];
+  var STEP_KEYS  = ["asset", "duration", "variation"];
   var TOP_KEYS   = ["layers", "assets", "animations"];
 
   /* A select's "nothing chosen" value. Ids may legitimately be "", so "" cannot be it. */
@@ -250,8 +250,8 @@
     return {
       layers:     [ { id: "main", z: 0, _extra: {} } ],
       assets:     [ { id: "base", layer: "main", file: "character/base.png", _extra: {} } ],
-      animations: [ { animationId: "idle", type: "once",
-                      steps: [ { id: "base", _extra: {} } ], _extra: {} } ],
+      animations: [ { id: "idle", type: "once",
+                      steps: [ { asset: "base", _extra: {} } ], _extra: {} } ],
       _extra: {}
     };
   }
@@ -481,7 +481,7 @@
       layers: doc.layers.map(function (l) { return entryJson(l, LAYER_KEYS); }),
       assets: doc.assets.map(function (a) { return entryJson(a, ASSET_KEYS); }),
       animations: doc.animations.map(function (an) {
-        var shallow = { animationId: an.animationId, type: an.type, _extra: an._extra,
+        var shallow = { id: an.id, type: an.type, _extra: an._extra,
                         steps: an.steps.map(function (s) { return entryJson(s, STEP_KEYS); }) };
         return entryJson(shallow, ANIM_KEYS);
       })
@@ -557,7 +557,7 @@
   function layerName(l, i) { return isStr(l.id) && l.id !== "" ? "Layer " + code(l.id) : "Layer " + (i + 1); }
   function assetName(a, i) { return isStr(a.id) && a.id !== "" ? "Asset " + code(a.id) : "Asset " + (i + 1); }
   function animName(an, i) {
-    return isStr(an.animationId) && an.animationId !== "" ? code(an.animationId) : "Animation " + (i + 1);
+    return isStr(an.id) && an.id !== "" ? code(an.id) : "Animation " + (i + 1);
   }
 
   /* The type the engine actually runs: a one-step loop becomes once. */
@@ -618,13 +618,13 @@
             ". It has to be <code>loop</code> or <code>once</code>.");
       if (!an.steps.length) err(name + " has no steps.");
 
-      if (!isStr(an.animationId) || an.animationId === "")
-        warn("Animation " + (i + 1) + " has no <code>animationId</code>. The engine calls it " +
+      if (!isStr(an.id) || an.id === "")
+        warn("Animation " + (i + 1) + " has no <code>id</code>. The engine calls it " +
              code("aid" + i) + " and logs a warning.");
-      else if (animIds[an.animationId])
-        warn("Two animations are called " + code(an.animationId) + ". The engine does not check " +
+      else if (animIds[an.id])
+        warn("Two animations are called " + code(an.id) + ". The engine does not check " +
              "this today, but anything that names an animation later could only find one of them.");
-      else animIds[an.animationId] = true;
+      else animIds[an.id] = true;
 
       if (an.type === "loop" && an.steps.length === 1)
         warn(name + " is a <code>loop</code> with one step. The engine turns it into a " +
@@ -633,12 +633,12 @@
       an.steps.forEach(function (s, j) {
         var where = name + ", step " + (j + 1);
         var hold = isHoldStep(an, j);
-        if (!isStr(s.id)) err(where + ": no asset chosen.");
-        else if (!assetIds.hasOwnProperty(s.id)) err(where + ": " + code(s.id) + " is not an asset.");
+        if (!isStr(s.asset)) err(where + ": no asset chosen.");
+        else if (!assetIds.hasOwnProperty(s.asset)) err(where + ": " + code(s.asset) + " is not an asset.");
         else {
-          usedBy[s.id] = usedBy[s.id] || [];
-          if (usedBy[s.id].indexOf(name) === -1) usedBy[s.id].push(name);
-          var lay = doc.assets[assetIds[s.id]].layer;
+          usedBy[s.asset] = usedBy[s.asset] || [];
+          if (usedBy[s.asset].indexOf(name) === -1) usedBy[s.asset].push(name);
+          var lay = doc.assets[assetIds[s.asset]].layer;
           if (isStr(lay)) {
             layerAnims[lay] = layerAnims[lay] || [];
             if (layerAnims[lay].indexOf(name) === -1) layerAnims[lay].push(name);
@@ -652,12 +652,12 @@
           info(name + ": the last step of a <code>once</code> animation is held for good, so its " +
                "duration (" + s.duration + " ms) is never used.");
 
-        if (s.randomize !== undefined && (typeof s.randomize !== "number" || s.randomize < 0))
-          err(where + ": <code>randomize</code> has to be a number, 0 or more.");
-        else if (isNum(s.randomize) && s.randomize > 0 && hold)
-          info(where + ": randomize does nothing on a held last step.");
-        else if (isNum(s.randomize) && s.randomize > 0 && positive(s.duration) && s.randomize >= s.duration)
-          warn(where + ": randomize " + s.randomize + " ms is not below the duration " + s.duration +
+        if (s.variation !== undefined && (typeof s.variation !== "number" || s.variation < 0))
+          err(where + ": <code>variation</code> has to be a number, 0 or more.");
+        else if (isNum(s.variation) && s.variation > 0 && hold)
+          info(where + ": variation does nothing on a held last step.");
+        else if (isNum(s.variation) && s.variation > 0 && positive(s.duration) && s.variation >= s.duration)
+          warn(where + ": variation " + s.variation + " ms is not below the duration " + s.duration +
                " ms, so the step can come out at 0 ms or less. The engine makes that 1 ms — a flicker.");
       });
     });
@@ -791,7 +791,7 @@
       doc.assets.forEach(function (a) { if (a.layer === oldId) a.layer = newId; });
     } else {
       doc.animations.forEach(function (an) {
-        an.steps.forEach(function (s) { if (s.id === oldId) s.id = newId; });
+        an.steps.forEach(function (s) { if (s.asset === oldId) s.asset = newId; });
       });
     }
   }
@@ -975,7 +975,7 @@
     an.steps.forEach(function (s, j) {
       if (isHoldStep(an, j)) return;
       if (!positive(s.duration)) { bad = true; return; }
-      var r = isNum(s.randomize) && s.randomize > 0 ? s.randomize : 0;
+      var r = isNum(s.variation) && s.variation > 0 ? s.variation : 0;
       nominal += s.duration;
       lo += Math.max(1, s.duration - r);
       hi += s.duration + r;
@@ -984,7 +984,7 @@
     var span = lo === hi ? seconds(nominal) : seconds(nominal) + " (" + seconds(lo) + " – " + seconds(hi) + ")";
     if (type === "loop") return "One cycle: " + span + ".";
     var last = an.steps[an.steps.length - 1];
-    var holdOn = isStr(last.id) ? last.id : "?";
+    var holdOn = isStr(last.asset) ? last.asset : "?";
     return an.steps.length === 1 ? "Shows " + holdOn + " for good."
                                  : "Runs " + span + ", then holds " + holdOn + ".";
   }
@@ -998,7 +998,7 @@
       var card = el("div", "so-anim");
 
       var head = el("div", "so-anim-head");
-      head.appendChild(cell("animationId", textInput(an.animationId, function (v) { an.animationId = v; refresh(); })));
+      head.appendChild(cell("id", textInput(an.id, function (v) { an.id = v; refresh(); })));
 
       var typeSel = el("select");
       var types = ["loop", "once"];
@@ -1025,7 +1025,7 @@
       tools.appendChild(toolButton("&darr;", "Move animation down", function () { if (move(doc.animations, i, 1)) renderForm(); }));
       tools.appendChild(toolButton("&#x29C9;", "Duplicate animation", function () {
         var copy = JSON.parse(JSON.stringify(an));
-        if (isStr(copy.animationId)) copy.animationId = uniqueId(copy.animationId, doc.animations, "animationId");
+        if (isStr(copy.id)) copy.id = uniqueId(copy.id, doc.animations);
         doc.animations.splice(i + 1, 0, copy);
         renderForm();
       }));
@@ -1045,15 +1045,15 @@
         var row = el("div", "so-step");
         row.setAttribute("data-step", i + "-" + j);
         row.appendChild(el("span", "so-step-n", String(j + 1)));
-        row.appendChild(cell("asset", idSelect(assetIds, s.id, "not an asset", function (v) {
-          s.id = v;
+        row.appendChild(cell("asset", idSelect(assetIds, s.asset, "not an asset", function (v) {
+          s.asset = v;
           refresh();
         })));
         var hold = isHoldStep(an, j);
         row.appendChild(cell(hold ? "held — no duration" : "duration ms",
           numberInput(s.duration, hold ? "hold" : "ms", function (v) { s.duration = v; refresh(); })));
-        row.appendChild(cell("± randomize ms",
-          numberInput(s.randomize, "0", function (v) { s.randomize = v; refresh(); })));
+        row.appendChild(cell("± variation ms",
+          numberInput(s.variation, "0", function (v) { s.variation = v; refresh(); })));
 
         var st = el("div", "so-rowtools");
         st.appendChild(toolButton("&uarr;", "Move step up", function () { if (move(an.steps, j, -1)) renderForm(); }));
@@ -1086,8 +1086,8 @@
     var prev = an.steps.length ? an.steps[an.steps.length - 1] : null;
     var ids = idsOf(doc.assets);
     var next = { _extra: {} };
-    if (prev && isStr(prev.id) && ids.indexOf(prev.id) !== -1) next.id = ids[(ids.indexOf(prev.id) + 1) % ids.length];
-    else if (ids.length) next.id = ids[0];
+    if (prev && isStr(prev.asset) && ids.indexOf(prev.asset) !== -1) next.asset = ids[(ids.indexOf(prev.asset) + 1) % ids.length];
+    else if (ids.length) next.asset = ids[0];
     if (prev && !positive(prev.duration)) prev.duration = 1000;
     next.duration = prev ? prev.duration : 1000;
     an.steps.push(next);
@@ -1122,13 +1122,13 @@
      once — exactly what a part that never changes needs. */
   $("addAnim").addEventListener("click", function () {
     var used = {};
-    doc.animations.forEach(function (an) { an.steps.forEach(function (s) { used[s.id] = true; }); });
+    doc.animations.forEach(function (an) { an.steps.forEach(function (s) { used[s.asset] = true; }); });
     var ids = idsOf(doc.assets);
     var pick = ids.filter(function (id) { return !used[id]; })[0];
     if (pick === undefined) pick = ids[0];
     var step = { _extra: {} };
-    if (pick !== undefined) step.id = pick;
-    doc.animations.push({ animationId: uniqueId(pick !== undefined ? pick : "animation", doc.animations, "animationId"),
+    if (pick !== undefined) step.asset = pick;
+    doc.animations.push({ id: uniqueId(pick !== undefined ? pick : "animation", doc.animations),
                           type: "once", steps: [step], _extra: {} });
     renderForm();
   });
@@ -1137,7 +1137,7 @@
 
   /* What normalizeSpriteState() returns for a file with no errors: assets carry
      their layer's z, a one-step loop is once, a missing duration on the held
-     step is 0 and a missing randomize is 0. */
+     step is 0 and a missing variation is 0. */
   function normalize() {
     var z = {};
     doc.layers.forEach(function (l) { z[l.id] = l.z; });
@@ -1145,12 +1145,12 @@
       assets: doc.assets.map(function (a) { return { id: a.id, file: a.file, z: z[a.layer] }; }),
       animations: doc.animations.map(function (an, i) {
         return {
-          animationId: isStr(an.animationId) && an.animationId !== "" ? an.animationId : "aid" + i,
+          id: isStr(an.id) && an.id !== "" ? an.id : "aid" + i,
           type: effectiveType(an),
           steps: an.steps.map(function (s) {
-            return { id: s.id,
+            return { asset: s.asset,
                      duration: positive(s.duration) ? s.duration : 0,
-                     randomize: s.randomize === undefined ? 0 : s.randomize };
+                     variation: s.variation === undefined ? 0 : s.variation };
           })
         };
       })
@@ -1161,7 +1161,7 @@
      One timer per animation, all started together, each firing once at once
      (triggeredOnStart). A firing hides the image that timer showed last, shows
      this step's image, then either stops (last step of a once) or schedules the
-     next firing duration ± randomize later, at least 1 ms. Visibility belongs to
+     next firing duration ± variation later, at least 1 ms. Visibility belongs to
      the shared images, not to a timer, so two animations using one asset fight
      over it exactly as they do on the phone. Time is simulated, which makes
      pause and speed exact; firings that fall between two frames are all
@@ -1178,7 +1178,7 @@
   function fire(tm, now) {
     var anim = tm.anim, step = anim.steps[tm.stepIndex];
     if (tm.shown !== -1) sim.vis[tm.shown] = false;
-    tm.shown = assetIndex(step.id);
+    tm.shown = assetIndex(step.asset);
     sim.vis[tm.shown] = true;
     tm.shownStep = tm.stepIndex;
     tm.last = now;
@@ -1187,7 +1187,7 @@
       tm.stopped = true;
       return;
     }
-    var offset = sim.random ? Math.round((Math.random() * 2 - 1) * step.randomize) : 0;
+    var offset = sim.random ? Math.round((Math.random() * 2 - 1) * step.variation) : 0;
     tm.interval = Math.max(1, step.duration + offset);
     tm.next = now + tm.interval;
     tm.stepIndex = (tm.stepIndex + 1) % anim.steps.length;
@@ -1314,7 +1314,7 @@
     sim.model.animations.forEach(function (a, i) {
       var row = el("div", "so-tl");
       var label = el("div", "so-tl-label");
-      label.appendChild(el("span", "so-tl-name", a.animationId));
+      label.appendChild(el("span", "so-tl-name", a.id));
       label.appendChild(el("span", "so-tl-type", a.type));
       row.appendChild(label);
 
@@ -1328,9 +1328,9 @@
         b.style.flex = hold ? "0 0 2.6rem" : (total ? s.duration / total : 1) + " 1 0";
         var fill = el("div", "so-tl-fill");
         b.appendChild(fill);
-        b.appendChild(el("span", null, s.id + (hold ? " ∞" : "")));
-        b.title = s.id + (hold ? " — held" : " — " + s.duration + " ms" +
-                  (s.randomize ? " ± " + s.randomize : "")) + ". Click to edit.";
+        b.appendChild(el("span", null, s.asset + (hold ? " ∞" : "")));
+        b.title = s.asset + (hold ? " — held" : " — " + s.duration + " ms" +
+                  (s.variation ? " ± " + s.variation : "")) + ". Click to edit.";
         b.addEventListener("click", function () { focusStep(i, j); });
         bar.appendChild(b);
         blocks.push({ el: b, fill: fill });
@@ -1513,7 +1513,7 @@
   }
   function renderSnippet() {
     var cmd = { cmd: "sprite", id: spriteIdEl.value.trim() || "character",
-                image: saveAsEl.value.trim() || "character.json", position: positionString() };
+                file: saveAsEl.value.trim() || "character.json", position: positionString() };
     $("snippet").textContent = "{ " + Object.keys(cmd).map(function (k) {
       return JSON.stringify(k) + ": " + JSON.stringify(cmd[k]);
     }).join(", ") + " }";

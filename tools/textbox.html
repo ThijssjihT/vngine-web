@@ -67,10 +67,10 @@
       <fieldset>
         <legend>Margins — outside the box</legend>
         <div class="grid4">
-          <label class="sub"><span>left</span>  <input type="number" data-key="margins.left"   data-type="number"></label>
-          <label class="sub"><span>right</span> <input type="number" data-key="margins.right"  data-type="number"></label>
-          <label class="sub"><span>top</span>   <input type="number" data-key="margins.top"    data-type="number"></label>
-          <label class="sub"><span>bottom</span><input type="number" data-key="margins.bottom" data-type="number"></label>
+          <label class="sub"><span>left</span>  <input type="number" data-key="margin.left"   data-type="number"></label>
+          <label class="sub"><span>right</span> <input type="number" data-key="margin.right"  data-type="number"></label>
+          <label class="sub"><span>top</span>   <input type="number" data-key="margin.top"    data-type="number"></label>
+          <label class="sub"><span>bottom</span><input type="number" data-key="margin.bottom" data-type="number"></label>
         </div>
       </fieldset>
 
@@ -197,6 +197,7 @@
   var baseline = T.clone(DEFAULTS);   // defaults + whatever of the chain we have
   var parents  = {};                  // id -> { base, style }
   var myBase   = null;                // the base this style declares
+  var extras   = {};      /* other keys at the top of the loaded file, such as comment */
   var chain    = [];                  // resolved, root -> direct parent
   var missing  = null;                // an ancestor we were told about but do not have
   var cycle    = null;                // circular inheritance path, if any
@@ -294,7 +295,7 @@
   document.getElementById("customH").addEventListener("input", render);
 
   document.getElementById("resetBtn").addEventListener("click", function () {
-    parents = {}; myBase = null; note = "";
+    parents = {}; myBase = null; note = ""; extras = {};
     rebuildBaseline();
     replaceState(T.clone(baseline));
   });
@@ -473,6 +474,11 @@
         meta.styleId = idFromFilename(filename);
         styleIdEl.value = meta.styleId;
       }
+      /* "comment", and anything else beside base and style, goes back into the file */
+      extras = {};
+      Object.keys(data).forEach(function (k) {
+        if (k !== "base" && k !== "style") extras[k] = data[k];
+      });
       myBase = typeof data.base === "string" ? data.base : null;
       note = "";
       rebuildBaseline();
@@ -483,6 +489,7 @@
   /* output ---------------------------------------------------------- */
   function buildOutput() {
     var obj = {};
+    Object.keys(extras).forEach(function (k) { obj[k] = extras[k]; });
     if (myBase) obj.base = myBase;
     obj.style = diffOnly.checked ? T.diff(baseline, state) : T.clone(state);
     return obj;
@@ -515,17 +522,17 @@
 
     /* height is a fraction of the space the vertical margins leave, so all four
        margins apply whatever the position (TextboxLayer.qml does the same) */
-    var availH = Math.max(0, frameH - scale * (state.margins.top + state.margins.bottom));
+    var availH = Math.max(0, frameH - scale * (state.margin.top + state.margin.bottom));
     var h = availH * state.height;
     box.style.height = h + "px";
-    box.style.left   = px(state.margins.left);
-    box.style.right  = px(state.margins.right);
+    box.style.left   = px(state.margin.left);
+    box.style.right  = px(state.margin.right);
     box.style.width  = "auto";
 
     box.style.top = box.style.bottom = "auto";
-    if (state.position === "top")         box.style.top = px(state.margins.top);
-    else if (state.position === "center") box.style.top = (scale * state.margins.top + (availH - h) / 2) + "px";
-    else                                  box.style.bottom = px(state.margins.bottom);
+    if (state.position === "top")         box.style.top = px(state.margin.top);
+    else if (state.position === "center") box.style.top = (scale * state.margin.top + (availH - h) / 2) + "px";
+    else                                  box.style.bottom = px(state.margin.bottom);
 
     box.style.background   = T.rgba(state.background.color, state.background.opacity);
     box.style.borderStyle  = "solid";

@@ -99,10 +99,10 @@
       <fieldset>
         <legend>Grid — margins (outside the frame)</legend>
         <div class="grid4">
-          <label class="sub"><span>left</span>  <input type="number" data-key="grid.margins.left"   data-type="number"></label>
-          <label class="sub"><span>right</span> <input type="number" data-key="grid.margins.right"  data-type="number"></label>
-          <label class="sub"><span>top</span>   <input type="number" data-key="grid.margins.top"    data-type="number"></label>
-          <label class="sub"><span>bottom</span><input type="number" data-key="grid.margins.bottom" data-type="number"></label>
+          <label class="sub"><span>left</span>  <input type="number" data-key="grid.margin.left"   data-type="number"></label>
+          <label class="sub"><span>right</span> <input type="number" data-key="grid.margin.right"  data-type="number"></label>
+          <label class="sub"><span>top</span>   <input type="number" data-key="grid.margin.top"    data-type="number"></label>
+          <label class="sub"><span>bottom</span><input type="number" data-key="grid.margin.bottom" data-type="number"></label>
         </div>
         <p class="hint">Margins inset the region the grid is centred in. Equal left and right margins
         therefore look the same as none; uneven ones shift the grid.</p>
@@ -311,6 +311,7 @@
   var baseline = T.clone(DEFAULTS);   // defaults + whatever of the chain we have
   var parents  = {};                  // id -> { base, style }
   var myBase   = null;
+  var extras   = {};      /* other keys at the top of the loaded file, such as comment */
   var chain    = [];
   var missing  = null;
   var cycle    = null;
@@ -445,7 +446,7 @@
   document.getElementById("customH").addEventListener("input", render);
 
   document.getElementById("resetBtn").addEventListener("click", function () {
-    parents = {}; myBase = null; note = "";
+    parents = {}; myBase = null; note = ""; extras = {};
     rebuildBaseline();
     replaceState(T.clone(baseline));
   });
@@ -756,6 +757,11 @@
         meta.styleId = idFromFilename(filename);
         styleIdEl.value = meta.styleId;
       }
+      /* "comment", and anything else beside base and style, goes back into the file */
+      extras = {};
+      Object.keys(data).forEach(function (k) {
+        if (k !== "base" && k !== "style") extras[k] = data[k];
+      });
       myBase = typeof data.base === "string" ? data.base : null;
       note = "";
       rebuildBaseline();
@@ -766,6 +772,7 @@
   /* output ---------------------------------------------------------- */
   function buildOutput() {
     var obj = {};
+    Object.keys(extras).forEach(function (k) { obj[k] = extras[k]; });
     if (myBase) obj.base = myBase;
     obj.style = diffOnly.checked ? T.diff(baseline, state) : T.clone(state);
     return obj;
@@ -798,14 +805,16 @@
 
     /* --- the dialogue box behind the choices --- */
     var tb = matchStyle || TB_DEF;
-    var tbH = frameH * tb.height;
+    /* the same rule as TextboxLayer.qml: height is a fraction of what the margins leave */
+    var tbAvail = Math.max(0, frameH - scale * (tb.margin.top + tb.margin.bottom));
+    var tbH = tbAvail * tb.height;
     tbEl.style.height = tbH + "px";
-    tbEl.style.left   = px(tb.margins.left);
-    tbEl.style.right  = px(tb.margins.right);
+    tbEl.style.left   = px(tb.margin.left);
+    tbEl.style.right  = px(tb.margin.right);
     tbEl.style.top = tbEl.style.bottom = "auto";
-    if (tb.position === "top")         tbEl.style.top = px(tb.margins.top);
-    else if (tb.position === "center") tbEl.style.top = ((frameH - tbH) / 2) + "px";
-    else                               tbEl.style.bottom = px(tb.margins.bottom);
+    if (tb.position === "top")         tbEl.style.top = px(tb.margin.top);
+    else if (tb.position === "center") tbEl.style.top = (scale * tb.margin.top + (tbAvail - tbH) / 2) + "px";
+    else                               tbEl.style.bottom = px(tb.margin.bottom);
     tbEl.style.background   = T.rgba(tb.background.color, tb.background.opacity);
     tbEl.style.borderStyle  = "solid";
     tbEl.style.borderWidth  = px(tb.border.width);
@@ -821,11 +830,11 @@
 
     /* --- the choice grid --- */
     var g = state.grid, o = state.option;
-    var availW = Math.max(0, frameW - scale * (g.margins.left + g.margins.right));
+    var availW = Math.max(0, frameW - scale * (g.margin.left + g.margin.right));
 
     cfEl.style.width  = (availW * g.width) + "px";
-    cfEl.style.left   = "calc(50% + " + (scale * (g.margins.left - g.margins.right) / 2) + "px)";
-    cfEl.style.top    = "calc(50% + " + (scale * (g.margins.top - g.margins.bottom) / 2) + "px)";
+    cfEl.style.left   = "calc(50% + " + (scale * (g.margin.left - g.margin.right) / 2) + "px)";
+    cfEl.style.top    = "calc(50% + " + (scale * (g.margin.top - g.margin.bottom) / 2) + "px)";
     /* QML draws Rectangle.border inside the rectangle without insetting its
        children, so a CSS border-box padding has to give the border width back */
     var gb = g.border.width;

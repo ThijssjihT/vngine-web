@@ -19,7 +19,23 @@
 
   <div data-cards="tools"></div>
 
-  <div class="todo"><strong>TODO</strong> — short note on where each file goes inside the game folder.</div>
+  <h2>Where each file goes</h2>
+  <p>Everything you make here goes inside your project's <code>qml/game/</code> folder. The paths
+  below start from there. If a folder doesn't exist yet, create it.</p>
+  <ul>
+    <li><strong>Manifest:</strong> <code>game.json</code>, directly in <code>qml/game/</code>.
+    Replace the one that is already there.</li>
+    <li><strong>Scene script:</strong> <code>script/&lt;scene id&gt;.json</code>, for example
+    <code>script/scene_0001.json</code>. The manifest's <code>entry_scene</code> says which scene
+    a new game starts with.</li>
+    <li><strong>Textbox style:</strong> <code>assets/ui/textbox/&lt;style id&gt;.json</code></li>
+    <li><strong>Choice style:</strong> <code>assets/ui/choice/&lt;style id&gt;.json</code></li>
+    <li><strong>Sprite object:</strong> <code>assets/sprites/&lt;name&gt;.json</code>. The images it
+    uses go in <code>assets/sprites/</code> too. Subfolders are fine for both.</li>
+  </ul>
+  <p>A style does nothing until you use it. Set it as a default in the manifest, or switch to it
+  in a scene with the <code>style</code> command. A sprite object appears when a scene's
+  <code>sprite</code> command names it.</p>
 </div>
 <script src="../assets/js/sitemap.js"></script>
 <script src="../assets/js/nav.js"></script>

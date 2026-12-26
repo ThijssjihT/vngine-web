@@ -3,12 +3,15 @@
 
 window.ENGINE_VERSION = { version: "0.5", release: "0-prealpha" };
 
+/* gameFormat in qml/engine/components/Constants.js: the "format" a game.json has to carry. */
+window.GAME_FORMAT = 1;
+
 window.ENGINE_DEFAULTS = {
   textbox: {
     style: {
       position: "bottom",
       height: 0.25,
-      margins: { left: 0, right: 0, top: 0, bottom: 0 },
+      margin: { left: 0, right: 0, top: 0, bottom: 0 },
       padding: { left: 24, right: 24, top: 24, bottom: 24 },
       background: { color: "#000000", opacity: 0.7 },
       border: { width: 0, color: "#000000", opacity: 1 },
@@ -21,7 +24,7 @@ window.ENGINE_DEFAULTS = {
         columns: 1,
         spacing: 16,
         width: 0.8,
-        margins: { left: 0, right: 0, top: 0, bottom: 0 },
+        margin: { left: 0, right: 0, top: 0, bottom: 0 },
         padding: { left: 0, right: 0, top: 0, bottom: 0 },
         background: { color: "#000000", opacity: 0 },
         border: { width: 0, color: "#000000", opacity: 1 },
@@ -38,7 +41,7 @@ window.ENGINE_DEFAULTS = {
     }
   },
   hud: {
-    style: { color: "#000000", opacity: 0.7 }
+    style: { background: { color: "#000000", opacity: 0.7 } }
   }
 };
 
@@ -49,10 +52,36 @@ window.ENGINE_DEFAULTS = {
 window.AUDIO_CHANNELS = [
   { key: "music",      label: "Music",         defaultVolume: 80,  hidden: false },
   { key: "voice",      label: "Voice",         defaultVolume: 100, hidden: true  },
-  { key: "game_fx",    label: "Sound effects", defaultVolume: 80,  hidden: false },
-  { key: "looping_fx", label: "Ambience",      defaultVolume: 80,  hidden: false },
-  { key: "text_fx",    label: "Text sounds",   defaultVolume: 40,  hidden: true  }
+  { key: "sfx",        label: "Sound effects", defaultVolume: 80,  hidden: false },
+  { key: "ambience",   label: "Ambience",      defaultVolume: 80,  hidden: false },
+  { key: "text_sfx",   label: "Text sounds",   defaultVolume: 40,  hidden: true  }
 ];
+
+/* How the engine shows a language code on the settings page, mirrored from languageNames in
+   qml/engine/components/Constants.js. A code that is not listed is shown as the code itself. */
+window.LANGUAGE_NAMES = {
+  cs: "Čeština",
+  da: "Dansk",
+  de: "Deutsch",
+  en: "English",
+  es: "Español",
+  et: "Eesti",
+  fi: "Suomi",
+  fr: "Français",
+  hu: "Magyar",
+  it: "Italiano",
+  ja: "日本語",
+  ko: "한국어",
+  nb: "Norsk bokmål",
+  nl: "Nederlands",
+  pl: "Polski",
+  pt: "Português",
+  ru: "Русский",
+  sv: "Svenska",
+  tr: "Türkçe",
+  uk: "Українська",
+  zh: "中文"
+};
 
 /* Device profiles for the previews, given as the portrait (short × long) resolution.
    Silica's Theme.pixelRatio scales against a 540 px wide reference screen, so the

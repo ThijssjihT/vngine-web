@@ -32,22 +32,13 @@
           <textarea id="tagline" rows="2" data-key="tagline"></textarea>
         </div>
         <div class="field">
-          <label for="version">Version</label>
-          <input type="text" id="version" data-key="version">
-        </div>
-        <p class="hint">Your game's version, independent of the engine version.</p>
-        <div class="field">
           <label for="entry_scene">Entry scene</label>
           <input type="text" id="entry_scene" data-key="entry_scene" spellcheck="false">
         </div>
         <p class="hint">Loaded as <code id="scenePath">script/scene_0001.json</code> when a new game starts.</p>
         <div class="field">
-          <label for="default_language">Default language</label>
-          <input type="text" id="default_language" data-key="default_language" spellcheck="false">
-        </div>
-        <div class="field">
-          <label for="save_display_variable">Save slot label</label>
-          <input type="text" id="save_display_variable" data-key="save_display_variable"
+          <label for="save_label_variable">Save slot label</label>
+          <input type="text" id="save_label_variable" data-key="save_label_variable"
                  spellcheck="false" list="varNames">
           <datalist id="varNames"></datalist>
         </div>
@@ -90,9 +81,9 @@
 
       <fieldset>
         <legend>Variables</legend>
-        <p class="hint">Every variable the script reads or writes should start here. The engine
-        stores the <code>default</code> when a new game begins; <code>type</code> is documentation
-        only today.</p>
+        <p class="hint">Declare every variable your scenes use here: the game does not start if a
+        scene uses one that is missing. The engine stores the <code>default</code> when a new game
+        begins; <code>type</code> is documentation only today.</p>
         <div class="list" id="list-variables"></div>
         <div class="btn-row">
           <button type="button" class="btn" data-add="variables">Add variable</button>
@@ -111,7 +102,10 @@
 
       <fieldset>
         <legend>Languages</legend>
-        <p class="hint">One selector per row. Options are separated by commas.</p>
+        <p class="hint">One selector per row, for example with the keys <code>text</code> and
+        <code>voice</code>. Options are language codes separated by commas, such as
+        <code>en, nl</code>. The player sees the name of the language, so <code>nl</code> becomes
+        “Nederlands”. Choosing a language does not change any text or voice yet.</p>
         <div class="list" id="list-languages"></div>
         <div class="btn-row">
           <button type="button" class="btn" data-add="languages">Add selector</button>
@@ -139,10 +133,10 @@
 
       <fieldset>
         <legend>Text fields</legend>
-        <div class="list" id="list-textfields"></div>
+        <div class="list" id="list-text_fields"></div>
         <div class="btn-row">
-          <button type="button" class="btn" data-add="textfields">Add text field</button>
-          <span class="list-count" data-count="textfields"></span>
+          <button type="button" class="btn" data-add="text_fields">Add text field</button>
+          <span class="list-count" data-count="text_fields"></span>
         </div>
       </fieldset>
 
@@ -157,8 +151,8 @@
 
       <fieldset>
         <legend>Credits</legend>
-        <p class="hint">One block per licence or asset pack. The block name is an id — it is never
-        shown. Blocks appear on the title page in this order, one line per line you type.</p>
+        <p class="hint">One block per licence or asset pack. Blocks appear on the title page in this
+        order, with an empty line between them and one line per line you type.</p>
         <div class="list" id="list-credits"></div>
         <div class="btn-row">
           <button type="button" class="btn" data-add="credits">Add credits block</button>
@@ -263,10 +257,8 @@
   function starterState() {
     return {
       title: "My game",
-      version: "0.1.0",
-      default_language: "en",
       entry_scene: "scene_0001",
-      save_display_variable: "chapter_title",
+      save_label_variable: "chapter_title",
       tagline: "One line about the game, shown under the banner.",
       default_styles: { textbox: "", choice: "", hud: "" }
     };
@@ -278,15 +270,15 @@
       languages:      [],
       toggles:        [],
       dropdowns:      [],
-      textfields:     [],
+      text_fields:     [],
       sliders:        [],
-      credits:        [{ key: "game_licence", lines: ["Written by you"] }]
+      credits:        [{ lines: ["Written by you"] }]
     };
   }
 
   function emptyLists() {
     return { variables: [], languages: [], toggles: [],
-             dropdowns: [], textfields: [], sliders: [], credits: [] };
+             dropdowns: [], text_fields: [], sliders: [], credits: [] };
   }
 
   var state  = starterState();
@@ -308,6 +300,7 @@
   var extraChannels  = {};    /* channel keys the engine ignores, preserved verbatim */
   var extraChanKeys  = {};    /* channel -> { key: value } the engine does not read, preserved */
   var audioLoadNotes = [];    /* things changed or found while loading audio_channels */
+  var loadNotes      = [];    /* the same for the rest of the file */
   var banner      = null;     /* data URL, preview only */
 
   /* --------------------------------------------------------- list schemas */
@@ -339,7 +332,7 @@
       fields: [
         { name: "key",     label: "key",             type: "text" },
         { name: "label",   label: "label",           type: "text" },
-        { name: "options", label: "options, commas", type: "options" },
+        { name: "options", label: "codes, commas",   type: "options" },
         { name: "default", label: "default",         type: "optdefault" }
       ],
       make: function () { return { key: "", label: "", options: [], "default": "" }; },
@@ -383,7 +376,7 @@
       }
     },
 
-    textfields: {
+    text_fields: {
       grid: "minmax(0,.9fr) minmax(0,1.4fr) minmax(0,1.1fr)",
       limit: SOFT_LIMIT,
       fields: [
@@ -407,42 +400,40 @@
         { name: "label",    label: "label",   type: "text" },
         { name: "min",      label: "min",     type: "number" },
         { name: "max",      label: "max",     type: "number" },
-        { name: "stepsize", label: "step",    type: "number" },
+        { name: "step_size", label: "step",    type: "number" },
         { name: "default",  label: "default", type: "number" }
       ],
-      make: function () { return { key: "", label: "", min: 0, max: 100, stepsize: 1, "default": 50 }; },
+      make: function () { return { key: "", label: "", min: 0, max: 100, step_size: 1, "default": 50 }; },
       toJson: function (e) {
-        return { label: e.label, min: e.min, max: e.max, stepsize: e.stepsize, "default": e["default"] };
+        return { label: e.label, min: e.min, max: e.max, step_size: e.step_size, "default": e["default"] };
       },
       fromJson: function (k, v) {
         v = T.isPlainObject(v) ? v : {};
         return { key: k, label: str(v.label), min: num(v.min, 0), max: num(v.max, 100),
-                 stepsize: num(v.stepsize, 1), "default": num(v["default"], 0) };
+                 step_size: num(v.step_size, 1), "default": num(v["default"], 0) };
       }
     },
 
     credits: {
-      grid: "minmax(0,.8fr) minmax(0,2.4fr)",
+      grid: "minmax(0,1fr)",
       limit: null,
       fields: [
-        { name: "key",   label: "block name",    type: "text" },
         { name: "lines", label: "one line each", type: "lines" }
       ],
-      make: function () { return { key: "", lines: [] }; },
-      toJson: function (e) { return e.lines.slice(); },
-      fromJson: function (k, v) {
-        return { key: k, lines: Array.isArray(v) ? v.map(String) : (v == null ? [] : [String(v)]) };
+      make: function () { return { lines: [] }; },
+      fromJson: function (v) {
+        return { lines: Array.isArray(v) ? v.map(String) : (v == null ? [] : [String(v)]) };
       }
     }
   };
 
   /* Written in the order the sample game.json uses. */
   var COLLECTIONS = ["languages", "toggles", "dropdowns",
-                     "textfields", "sliders", "variables"];
-  var LIST_ORDER  = COLLECTIONS.concat(["credits"]);
+                     "text_fields", "sliders", "variables"];
+  var LIST_ORDER  = COLLECTIONS.concat(["credits"]);   /* credits is a list, not an object */
 
   /* The namespace GameEngine.interpolate() and Settings._keyIndex share. */
-  var SETTING_LISTS = ["toggles", "dropdowns", "textfields", "sliders"];
+  var SETTING_LISTS = ["toggles", "dropdowns", "text_fields", "sliders"];
 
   /* ---------------------------------------------------------- small utils */
 
@@ -469,7 +460,7 @@
 
   function label(name) {
     return { variables: "Variables", languages: "Languages",
-             toggles: "Toggles", dropdowns: "Dropdowns", textfields: "Text fields",
+             toggles: "Toggles", dropdowns: "Dropdowns", text_fields: "Text fields",
              sliders: "Sliders", credits: "Credits" }[name] || name;
   }
 
@@ -750,7 +741,7 @@
   function keysFor(name) {
     var seen = {};
     return lists[name].map(function (e, i) {
-      var key = (e.key || "").trim() || (name === "credits" ? "block_" : name + "_") + (i + 1);
+      var key = (e.key || "").trim() || name + "_" + (i + 1);
       while (seen[key]) key += "_";
       seen[key] = true;
       return key;
@@ -764,13 +755,11 @@
   }
 
   function creditsBlock() {
-    var keys = keysFor("credits"), out = {};
-    lists.credits.forEach(function (e, i) {
+    return lists.credits.map(function (e) {
       var lines = e.lines.slice();
       while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
-      out[keys[i]] = lines;
-    });
-    return out;
+      return lines;
+    }).filter(function (lines) { return lines.length; });
   }
 
   /* Engine order, only the fields that are set, then whatever the engine would ignore,
@@ -791,12 +780,11 @@
   }
 
   function buildOutput() {
-    var o = {};
-    o.title   = state.title;
-    o.version = state.version;
-    if (state.default_language) o.default_language = state.default_language;
+    var o = { format: window.GAME_FORMAT };
+    if ("comment" in extras) o.comment = extras.comment;
+    o.title = state.title;
     o.entry_scene = state.entry_scene;
-    if (state.save_display_variable) o.save_display_variable = state.save_display_variable;
+    if (state.save_label_variable) o.save_label_variable = state.save_label_variable;
 
     var ds = {};
     ["textbox", "choice", "hud"].forEach(function (c) {
@@ -814,7 +802,8 @@
     });
 
     if (state.tagline) o.tagline = state.tagline;
-    if (lists.credits.length) o.credits = creditsBlock();
+    var credits = creditsBlock();
+    if (credits.length) o.credits = credits;
 
     /* keys this generator does not model, kept exactly as they were loaded */
     Object.keys(extras).forEach(function (k) { if (!(k in o)) o[k] = extras[k]; });
@@ -829,7 +818,7 @@
     if (!state.title.trim())
       out.push(["warn", "No title — the title page header would be empty."]);
     if (!state.entry_scene.trim())
-      out.push(["warn", "No entry scene. The engine has nothing to load when a new game starts."]);
+      out.push(["warn", "No entry scene, so the game does not start."]);
     else if (!/^[A-Za-z0-9_\-]+$/.test(state.entry_scene.trim()))
       out.push(["warn", "Entry scene <code>" + esc(state.entry_scene) +
                 "</code> is not a plain file name — it is used as <code>script/&lt;id&gt;.json</code>."]);
@@ -851,8 +840,8 @@
                     "with a letter or an underscore."]);
         if (owner[k])
           out.push(["warn", "<code>" + esc(k) + "</code> is declared twice — " + owner[k] +
-                    " and " + label(name) + ". Variables and settings share one namespace, so " +
-                    "one of them shadows the other when the script reads it."]);
+                    " and " + label(name) + ". Variables and settings share their names, so " +
+                    "the game does not start until one of them has another name."]);
         else owner[k] = label(name);
       });
       if (unnamed) out.push(["warn", unnamed + (unnamed === 1 ? " row" : " rows") + " under " +
@@ -890,10 +879,22 @@
       });
     });
 
+    lists.languages.forEach(function (e) {
+      e.options.forEach(function (o) {
+        if (window.LANGUAGE_NAMES.hasOwnProperty(o)) return;
+        if (/^[a-z]{2,3}([_-][A-Za-z]{2,4})?$/.test(o))
+          out.push(["info", "The engine has no name for the language code <code>" + esc(o) +
+                    "</code>, so the player sees the code itself."]);
+        else
+          out.push(["warn", "<code>" + esc(o) + "</code> under Languages is not a language code. " +
+                    "Use a code such as <code>en</code> or <code>nl</code>."]);
+      });
+    });
+
     lists.sliders.forEach(function (e) {
       var k = esc(e.key || "(unnamed)");
       if (e.min >= e.max)  out.push(["warn", "Slider <code>" + k + "</code>: min is not below max."]);
-      if (e.stepsize <= 0) out.push(["warn", "Slider <code>" + k + "</code>: the step size must be above zero."]);
+      if (e.step_size <= 0) out.push(["warn", "Slider <code>" + k + "</code>: the step size must be above zero."]);
       if (e["default"] < e.min || e["default"] > e.max)
         out.push(["warn", "Slider <code>" + k + "</code>: the default sits outside min–max."]);
     });
@@ -917,19 +918,23 @@
                 "five channels (<code>" + CHANNELS.map(function (c) { return c.key; }).join("</code>, <code>") +
                 "</code>). The engine ignores it with a warning. Kept in the file, not editable here."]);
     });
-    audioLoadNotes.forEach(function (n) { out.push(n); });
+    audioLoadNotes.concat(loadNotes).forEach(function (n) { out.push(n); });
 
-    var sdv = state.save_display_variable.trim();
+    var sdv = state.save_label_variable.trim();
     if (sdv && !lists.variables.some(function (e) { return e.key.trim() === sdv; }))
       out.push(["info", "<code>" + esc(sdv) + "</code> is not declared under Variables. The " +
                 "engine creates it with the value <code>\"empty\"</code>, so every save slot " +
                 "reads “empty” until the script sets it."]);
 
-    var extraKeys = Object.keys(extras).concat(
+    if ("comment" in extras)
+      out.push(["info", "Your <code>comment</code> is kept in the file. It is not editable here."]);
+    var extraKeys = Object.keys(extras).filter(function (k) { return k !== "comment"; }).concat(
       Object.keys(extraStyles).map(function (c) { return "default_styles." + c; }));
     if (extraKeys.length)
-      out.push(["info", "Kept from the file you loaded, unchanged and not editable here: <code>" +
-                extraKeys.map(esc).join("</code>, <code>") + "</code>."]);
+      out.push(["warn", "The engine does not know <code>" +
+                extraKeys.map(esc).join("</code>, <code>") + "</code> and ignores " +
+                (extraKeys.length === 1 ? "it. Kept in the file, but check it" : "them. Kept in the file, but check them") +
+                " for typing mistakes."]);
 
     noticeBox.innerHTML = "";
     out.forEach(function (n) {
@@ -1095,8 +1100,7 @@
 
   /* ---------------------------------------------------------- load / save */
 
-  var KNOWN_SCALARS = ["title", "version", "default_language", "entry_scene",
-                       "save_display_variable", "tagline"];
+  var KNOWN_SCALARS = ["title", "entry_scene", "save_label_variable", "tagline"];
 
   /* Values the engine would not read the way they are written (a label that is not a
      string, say) are converted and reported, so the file the editor writes back is the
@@ -1164,7 +1168,14 @@
     lists       = emptyLists();
     extras      = {};
     extraStyles = {};
+    loadNotes   = [];
     loadAudio(data.audio_channels);
+
+    if (data.format === undefined)
+      loadNotes.push(["info", "The loaded file had no <code>format</code>. It has been added."]);
+    else if (data.format !== window.GAME_FORMAT)
+      loadNotes.push(["warn", "The loaded file was written for format " + esc(data.format) +
+                      ", but this generator writes format " + window.GAME_FORMAT + ". Check the result."]);
 
     KNOWN_SCALARS.forEach(function (k) {
       next[k] = data[k] === undefined ? "" : String(data[k]);
@@ -1178,15 +1189,23 @@
       });
     }
 
-    LIST_ORDER.forEach(function (name) {
+    if (Array.isArray(data.credits)) lists.credits = data.credits.map(SPECS.credits.fromJson);
+    else if (data.credits !== undefined)
+      loadNotes.push(["warn", "<code>credits</code> in the loaded file is not a list, so it was dropped."]);
+
+    COLLECTIONS.forEach(function (name) {
       var block = data[name];
-      if (!T.isPlainObject(block)) return;
+      if (!T.isPlainObject(block)) {
+        if (block !== undefined)
+          loadNotes.push(["warn", "<code>" + name + "</code> in the loaded file is not an object, so it was dropped."]);
+        return;
+      }
       Object.keys(block).forEach(function (k) {
         lists[name].push(SPECS[name].fromJson(k, block[k]));
       });
     });
 
-    var known = KNOWN_SCALARS.concat(LIST_ORDER).concat(["default_styles", "audio_channels"]);
+    var known = KNOWN_SCALARS.concat(LIST_ORDER).concat(["format", "default_styles", "audio_channels"]);
     Object.keys(data).forEach(function (k) {
       if (known.indexOf(k) === -1) extras[k] = data[k];
     });
@@ -1204,6 +1223,7 @@
 
   document.getElementById("resetBtn").addEventListener("click", function () {
     loadAudio(undefined);
+    loadNotes   = [];
     lists       = starterLists();
     extras      = {};
     extraStyles = {};
