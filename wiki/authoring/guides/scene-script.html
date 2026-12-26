@@ -91,7 +91,11 @@
       <li>a variable or a setting that is not in <a href="manifest.html"><code>game.json</code></a>,
       or a name that is used for two of them;</li>
       <li>an unknown sprite <code>position</code>, audio <code>action</code> or <code>op</code>;</li>
-      <li>a <code>choice</code> without options;</li>
+      <li>a <code>choice</code> without options, or a <code>bg</code> without a <code>file</code>;</li>
+      <li>a <code>text</code> or <code>speaker</code> that is not a text, such as a number without
+      quotes;</li>
+      <li>a <code>game.json</code> without a <code>title</code>, <code>tagline</code> or
+      <code>entry_scene</code>, or with credits that can't be shown;</li>
       <li>a scene that does not finish with a <code>jump</code>, an <code>end</code> or a
       <code>choice</code> that always goes somewhere;</li>
       <li>a loop that can never end and never waits for the player.</li>

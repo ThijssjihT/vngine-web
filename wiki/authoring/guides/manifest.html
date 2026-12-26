@@ -31,8 +31,8 @@
       <tr><td><code>credits</code></td><td>list</td><td>Blocks of credit lines, each a list of texts. See below.</td></tr>
       <tr><td><code>comment</code></td><td>string or list</td><td>For your own notes. The engine never reads it. See <a href="scene-script.html#comments">Comments</a>.</td></tr>
     </table>
-    <p>Always write a <code>title</code>, a <code>tagline</code> and an <code>entry_scene</code>: the
-    title page needs the first two, and without the third the game does not start. The rest is
+    <p>The game does not start without a <code>title</code>, a <code>tagline</code> and an
+    <code>entry_scene</code>. If you don't want a tagline, write <code>""</code>. The rest is
     optional. A key the engine does not know is
     ignored, with a warning in the console. The
     <a href="../../../tools/manifest.html">manifest generator</a> writes this file for you.</p>
@@ -48,7 +48,9 @@
     ]
 ]</code></pre>
     <p>Each block is a list of lines. The title page shows the blocks in this order, with an empty
-    line between them.</p>
+    line between them. Many licences require you to show credits, so the game does not start if they
+    are written in a way the engine can't show. The engine can't know whether you forgot
+    someone.</p>
 
     <h2>Variables</h2>
     <p>Declare every variable your scenes use here, with a starting value. If a scene uses a variable

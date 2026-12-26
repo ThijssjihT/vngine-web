@@ -801,7 +801,7 @@
       if (lists[name].length) o[name] = collection(name);
     });
 
-    if (state.tagline) o.tagline = state.tagline;
+    o.tagline = state.tagline;      /* always: the game does not start without one */
     var credits = creditsBlock();
     if (credits.length) o.credits = credits;
 

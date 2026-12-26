@@ -1889,6 +1889,9 @@
       });
 
       switch (command.cmd) {
+      case "bg":
+        if (typeof command.file !== "string") error("No <code>file</code>.");
+        break;
       case "set":
         checkSet(command, "");
         break;
@@ -2223,11 +2226,10 @@
       }
 
       if (c.cmd === "bg") {
-        if (c.file === undefined)
-          pushNote(out, "warn", "No <code>file</code>. The engine cannot handle that: the story stops here.", i);
-        else if (c.file === "")
+        if (c.file === "")
           pushNote(out, "info", "No file, so this takes the background away.", i);
-        else checkPath(c.file, "bg/", i, out);
+        else if (c.file !== undefined)        /* without file: an error, see checkGame() */
+          checkPath(c.file, "bg/", i, out);
       }
 
       if (c.cmd === "sprite") checkSprite(c, i, shown, out);
