@@ -22,19 +22,38 @@
     <h2>Core keys</h2>
     <table>
       <tr><th>Key</th><th>Type</th><th>Meaning</th></tr>
+      <tr><td><code>format</code></td><td>number</td><td>Always <code>1</code> for now. It tells the engine which version of the file format you used. Not the version of your game: that goes in the <code>.spec</code> file.</td></tr>
       <tr><td><code>title</code></td><td>string</td><td>Game title, shown on the title screen.</td></tr>
-      <tr><td><code>version</code></td><td>string</td><td>Your game's version, independent of the engine version. The engine does not read or show it yet.</td></tr>
       <tr><td><code>tagline</code></td><td>string</td><td>One-line description shown under the title.</td></tr>
       <tr><td><code>entry_scene</code></td><td>string</td><td>Scene id the game starts from, e.g. <code>scene_0001</code>. The file must exist as <code>script/&lt;id&gt;.json</code>.</td></tr>
-      <tr><td><code>default_language</code></td><td>string</td><td>Language code to start in. Meant for <a href="localisation.html">localisation</a>; the engine does not read it yet.</td></tr>
-      <tr><td><code>save_display_variable</code></td><td>string</td><td>Name of a variable whose value becomes the label of a new save. The player can rename a save afterwards, and a quick save is always called "Quicksave". If it is not declared under <code>variables</code>, the engine creates it with the value <code>"empty"</code>.</td></tr>
+      <tr><td><code>save_label_variable</code></td><td>string</td><td>Name of a variable whose value becomes the label of a new save. The player can rename a save afterwards, and a quick save is always called "Quicksave". If it is not declared under <code>variables</code>, the engine creates it with the value <code>"empty"</code>.</td></tr>
       <tr><td><code>default_styles</code></td><td>object</td><td>Style id per category applied at the start, e.g. <code>{ "textbox": "boring_textbox" }</code>. See <a href="theming.html">Styles</a>.</td></tr>
-      <tr><td><code>credits</code></td><td>object</td><td>Named blocks of credit lines. Each value is an array of strings, shown as a block.</td></tr>
+      <tr><td><code>credits</code></td><td>list</td><td>Blocks of credit lines, each a list of texts. See below.</td></tr>
+      <tr><td><code>comment</code></td><td>string or list</td><td>For your own notes. The engine never reads it. See <a href="scene-script.html#comments">Comments</a>.</td></tr>
     </table>
+    <p>Always write a <code>title</code>, a <code>tagline</code> and an <code>entry_scene</code>: the
+    title page needs the first two, and without the third the game does not start. The rest is
+    optional. A key the engine does not know is
+    ignored, with a warning in the console. The
+    <a href="../../../tools/manifest.html">manifest generator</a> writes this file for you.</p>
+
+    <h3>Credits</h3>
+<pre><code>"credits": [
+    [
+        "Written by you"
+    ],
+    [
+        "Origami by Scott Buckley | www.scottbuckley.com.au",
+        "Creative Commons CC BY 4.0"
+    ]
+]</code></pre>
+    <p>Each block is a list of lines. The title page shows the blocks in this order, with an empty
+    line between them.</p>
 
     <h2>Variables</h2>
-    <p>Every variable your script uses should be declared here, with a starting value. The engine
-    reads the <code>default</code> of each entry when a new game starts.</p>
+    <p>Declare every variable your scenes use here, with a starting value. If a scene uses a variable
+    that is not declared, <a href="scene-script.html#game-check">the game does not start</a>. The
+    engine reads the <code>default</code> of each entry when a new game starts.</p>
 <pre><code>"variables": {
     "panic":         { "type": "int",    "default": 1 },
     "chapter_title": { "type": "string", "default": "Prologue" }
@@ -46,19 +65,22 @@
     them and stores the values. A script can read settings in conditions, in text and with
     <code>set</code>, but it cannot change them.</p>
     <p>A Text section comes first on every settings page, whatever the manifest says. It holds the
-    text scroll speed and auto-advance. The auto-advance controls do nothing yet.</p>
+    text speed and auto-advance. The auto-advance controls do nothing yet.</p>
+    <p>A <code>default</code> counts until the player changes that setting. If you change a default in
+    an update of your game, players who never touched it get the new value, and everyone else keeps
+    their own choice.</p>
 
-    <h3>Audio channels</h3>
+    <h3 id="audio-channels">Audio channels</h3>
     <p>The engine has five fixed audio channels. They always exist, whether or not the manifest
     mentions them, and each visible one gets a volume slider on the Settings screen. You cannot add
     channels of your own; <code>audio_channels</code> only adjusts the five that are there.</p>
     <table>
       <tr><th>Channel</th><th>Used by</th><th>Label</th><th>Default</th><th>Shown</th></tr>
-      <tr><td><code>music</code></td><td><code>audio_bg</code></td><td>Music</td><td>80</td><td>yes</td></tr>
-      <tr><td><code>game_fx</code></td><td><code>audio_fx</code></td><td>Sound effects</td><td>80</td><td>yes</td></tr>
-      <tr><td><code>looping_fx</code></td><td><code>audio_loop</code></td><td>Ambience</td><td>80</td><td>yes</td></tr>
+      <tr><td><code>music</code></td><td><code>audio_music</code></td><td>Music</td><td>80</td><td>yes</td></tr>
+      <tr><td><code>sfx</code></td><td><code>audio_sfx</code></td><td>Sound effects</td><td>80</td><td>yes</td></tr>
+      <tr><td><code>ambience</code></td><td><code>audio_ambience</code></td><td>Ambience</td><td>80</td><td>yes</td></tr>
       <tr><td><code>voice</code></td><td>— (planned)</td><td>Voice</td><td>100</td><td>no</td></tr>
-      <tr><td><code>text_fx</code></td><td>— (planned)</td><td>Text sounds</td><td>40</td><td>no</td></tr>
+      <tr><td><code>text_sfx</code></td><td>— (planned)</td><td>Text sounds</td><td>40</td><td>no</td></tr>
     </table>
     <p>Each entry under <code>audio_channels</code> overrides any of three keys for one channel;
     anything you leave out keeps the engine value.</p>
@@ -69,22 +91,25 @@
       <tr><td><code>hidden</code></td><td>bool</td><td>Leave the slider off the Settings screen.</td></tr>
     </table>
 <pre><code>"audio_channels": {
-    "music":      { "label": "Soundtrack", "default": 60 },
-    "looping_fx": { "hidden": true }
+    "music":    { "label": "Soundtrack", "default": 60 },
+    "ambience": { "hidden": true }
 }</code></pre>
     <p>Hiding a channel only removes its slider. The channel still plays, at its
     <code>default</code> volume, so hide the channels your game does not use rather than the ones it
-    does. Setting <code>"hidden": false</code> on <code>voice</code> or <code>text_fx</code> shows a
+    does. Setting <code>"hidden": false</code> on <code>voice</code> or <code>text_sfx</code> shows a
     slider, but nothing plays on those channels yet. A key that is not one of the five channels is
     ignored, with a warning in the log.</p>
 
     <h3>Languages</h3>
 <pre><code>"languages": {
-    "text":  { "label": "Language", "options": ["English", "Nederlands"], "default": "English" },
-    "voice": { "label": "Voice",    "options": ["English", "Japanese"],   "default": "English" }
+    "text":  { "label": "Language", "options": ["en", "nl"], "default": "en" },
+    "voice": { "label": "Voice",    "options": ["en", "ja"], "default": "en" }
 }</code></pre>
-    <p>Each entry becomes a dropdown under Languages. The player's choice is stored, but it does not
-    change any text or audio yet, because localisation is not built. Until then, you may want to leave
+    <p>Each entry becomes a dropdown under Languages. Write languages as codes. The player sees the
+    name of the language, so <code>nl</code> becomes "Nederlands". If the engine has no name for a
+    code, the player sees the code itself.</p>
+    <p>The player's choice is stored, but it does not change any text or audio yet, because
+    <a href="localisation.html">localisation</a> is not built. Until then, you may want to leave
     <code>languages</code> out.</p>
 
     <h3>Toggles, dropdowns, text fields and sliders</h3>
@@ -94,16 +119,19 @@
 "dropdowns": {
     "difficulty": { "label": "Difficulty", "options": ["easy", "normal", "hard"], "default": "normal" }
 },
-"textfields": {
+"text_fields": {
     "player_title": { "label": "What do others call you by?", "default": "Mister" }
 },
 "sliders": {
-    "starting_wealth": { "label": "Starting wealth", "min": 10, "max": 100, "stepsize": 1, "default": 20 }
+    "starting_wealth": { "label": "Starting wealth", "min": 10, "max": 100, "step_size": 1, "default": 20 }
 }</code></pre>
 
     <div class="todo"><strong>Design limit</strong> — up to four of each: four toggles, four
     dropdowns, four text fields and four sliders. This is a deliberate limit on how much a settings
     page should hold, not something the engine enforces today.</div>
+
+    <p>The names you choose have to be unique: a variable, toggle, dropdown, text field or slider
+    can't have the name of another one. The game does not start if they do.</p>
 
     <p>A text field value can be dropped straight into dialogue with
     <code>%player_title%</code>, and any setting can be tested in a condition with

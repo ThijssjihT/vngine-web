@@ -27,15 +27,15 @@
 <pre><code>{
     "id": "scene_0001",
     "commands": [
-        { "cmd": "bg",  "image": "bg/centre_exterior_evening.png" },
+        { "cmd": "bg",  "file": "centre_exterior_evening.png" },
         { "cmd": "say", "speaker": null, "text": "You are at your local community centre." },
         { "cmd": "jump", "scene": "scene_0002" }
     ]
 }</code></pre>
 
-    <div class="todo"><strong>Authoring rule</strong> — a scene must finish with a <code>jump</code>
-    or an <code>end</code>. Running off the end of the command list is an authoring error; the engine
-    warns and returns to the title page.</div>
+    <div class="todo"><strong>Every scene must finish</strong> with a <code>jump</code>, an
+    <code>end</code>, or a <code>choice</code> in which every option goes somewhere. Otherwise
+    <a href="#game-check">the game does not start</a>.</div>
 
     <h2>Implemented commands</h2>
     <table>
@@ -43,19 +43,19 @@
       <tr><td><code>say</code></td><td><code>speaker</code>, <code>text</code></td>
           <td>Shows a line in the textbox with the typewriter effect and waits for a tap.
               <code>"speaker": null</code> means narration.</td></tr>
-      <tr><td><code>bg</code></td><td><code>image</code></td>
-          <td>Sets the background, relative to <code>assets/</code>. Continues immediately.</td></tr>
-      <tr><td><code>sprite</code></td><td><code>id</code>, <code>image</code>, <code>position</code></td>
-          <td>Shows or replaces a sprite. Re-using an <code>id</code> swaps that sprite's image and position.
-              Continues immediately.</td></tr>
+      <tr><td><code>bg</code></td><td><code>file</code></td>
+          <td>Sets the background, from <code>assets/bg/</code>. Continues immediately.</td></tr>
+      <tr><td><code>sprite</code></td><td><code>id</code>, <code>file</code>, <code>position</code></td>
+          <td>Shows a sprite, or changes one that is already on screen. Continues immediately.
+              See <a href="#sprites">Sprites</a>.</td></tr>
       <tr><td><code>sprite_remove</code></td><td><code>id</code></td><td>Removes that sprite. Continues immediately.</td></tr>
       <tr><td><code>set</code></td><td><code>var</code>, <code>op</code>, <code>value</code> or <code>from</code></td>
           <td>Changes a variable. See <a href="variables.html">Variables and conditions</a>.</td></tr>
       <tr><td><code>label</code></td><td><code>label</code></td>
-          <td>A marker to jump to. Does nothing on its own. Labels are indexed per scene, so a
-              label is only reachable inside its own scene.</td></tr>
-      <tr><td><code>jump</code></td><td><code>label</code> or <code>scene</code></td>
-          <td>Continues somewhere else.</td></tr>
+          <td>A marker to jump to. Does nothing on its own. A label has to be unique within its
+              scene; another scene can use the same name.</td></tr>
+      <tr><td><code>jump</code></td><td><code>label</code>, <code>scene</code>, or both</td>
+          <td>Continues somewhere else. See <a href="#jumping">Jumping and labels</a>.</td></tr>
       <tr><td><code>jump_if</code></td><td><code>condition</code> + <code>label</code>/<code>scene</code></td>
           <td>Jumps only when the condition is true, otherwise falls through to the next command.</td></tr>
       <tr><td><code>choice</code></td><td><code>options</code></td>
@@ -63,22 +63,56 @@
       <tr><td><code>style</code></td><td><code>category</code>, <code>style</code></td>
           <td>Switches the active style for <code>textbox</code>, <code>choice</code> or <code>hud</code>.
               See <a href="#styles-mid-scene">Styles mid-scene</a>.</td></tr>
-      <tr><td><code>audio_bg</code></td><td><code>action</code> and more</td>
-          <td>Controls the background music: start, change volume, stop, pause, resume.
+      <tr><td><code>audio_music</code></td><td><code>action</code> and more</td>
+          <td>Controls the background music: play, change volume, stop, pause, resume.
               See <a href="#audio">Audio</a>.</td></tr>
-      <tr><td><code>audio_fx</code></td><td><code>file</code>, <code>volume</code></td>
+      <tr><td><code>audio_sfx</code></td><td><code>file</code>, <code>volume</code></td>
           <td>Plays a one-shot sound effect. See <a href="#audio">Audio</a>.</td></tr>
-      <tr><td><code>audio_loop</code></td><td><code>action</code>, <code>id</code> and more</td>
-          <td>Starts and stops looping sound effects such as rain or a crowd.
+      <tr><td><code>audio_ambience</code></td><td><code>action</code>, <code>id</code> and more</td>
+          <td>Plays and stops looping sounds such as rain or a crowd.
               See <a href="#audio">Audio</a>.</td></tr>
       <tr><td><code>end</code></td><td>none</td>
           <td>Finishes the story or a route. A stopgap for now: fades out the audio and returns to
               the title page, with no end card yet (that part is <a href="#planned">planned</a>).</td></tr>
     </table>
 
-    <p>An unknown command is logged and skipped, so a typo will not stall the game — but it will
-    not do what you meant either. That includes every command in the <a href="#planned">planned</a>
-    list below. Watch the console output while testing.</p>
+    <p>An unknown command is skipped, and an unknown key is ignored. Both give a warning in the
+    console when the game starts, so check the console after you have changed a scene.</p>
+
+    <h2 id="game-check">The check at start-up</h2>
+    <p>Before the game starts, the engine reads <code>game.json</code> and every scene the player can
+    reach from <code>entry_scene</code>. If it finds a mistake, the game does not start. Instead it
+    shows a page that lists all mistakes, each with its scene and the number of the command. That way
+    a mistake near the end of your story can't go unnoticed.</p>
+    <p>These mistakes stop the game:</p>
+    <ul>
+      <li>a scene file that is missing or is not valid JSON;</li>
+      <li>a jump to a label that does not exist, or two labels with the same name in one scene;</li>
+      <li>a variable or a setting that is not in <a href="manifest.html"><code>game.json</code></a>,
+      or a name that is used for two of them;</li>
+      <li>an unknown sprite <code>position</code>, audio <code>action</code> or <code>op</code>;</li>
+      <li>a <code>choice</code> without options;</li>
+      <li>a scene that does not finish with a <code>jump</code>, an <code>end</code> or a
+      <code>choice</code> that always goes somewhere;</li>
+      <li>a loop that can never end and never waits for the player.</li>
+    </ul>
+    <p>The check does not look for images, sounds, styles and sprite objects. A missing one only
+    gives a warning in the console, at the moment the story needs it. The command number counts
+    commands, not lines in the file. The <a href="../../../tools/scene.html">scene script
+    generator</a> finds the same mistakes while you write.</p>
+
+    <h2 id="comments">Comments</h2>
+<pre><code>{
+    "id": "scene_0001",
+    "comment": [ "Liisa and the player meet.", "Still needs a better background." ],
+    "commands": [
+        { "cmd": "end", "comment": "Replace this with a jump when scene_0002 is ready" }
+    ]
+}</code></pre>
+    <p>JSON has no comments, so the key <code>comment</code> is reserved for you. The engine will
+    never read it. You can use it at the top level of every file and in every command, as a text or
+    as a list of texts. A text can't contain a line break, so use a list for more than one line. In
+    other places, such as a choice option, it gives a warning.</p>
 
     <h2>Dialogue</h2>
 <pre><code>{ "cmd": "say", "speaker": null,    "text": "The noticeboard is covered in paper." }
@@ -91,18 +125,22 @@
     <a href="#planned">planned</a>. See <a href="localisation.html">Localisation</a>.</p>
 
     <h2>Backgrounds</h2>
-<pre><code>{ "cmd": "bg", "image": "bg/noticeboard_closeup.png" }</code></pre>
-    <p>The path is relative to <code>qml/game/assets/</code>. The image is scaled to fill the screen
-    and cropped to fit. The background changes instantly: a <code>transition</code> key, as seen in
-    the sample script, is accepted but ignored until transitions are <a href="#planned">planned</a>
-    in.</p>
+<pre><code>{ "cmd": "bg", "file": "noticeboard_closeup.png" }</code></pre>
+    <p><code>file</code> is relative to <code>qml/game/assets/bg/</code>. The image is scaled to fill
+    the screen and cropped to fit. The background changes instantly: a <code>transition</code> key,
+    as in the sample game, is accepted but does nothing until transitions are
+    <a href="#planned">built</a>.</p>
 
-    <h2>Sprites</h2>
-<pre><code>{ "cmd": "sprite", "id": "liisa", "image": "liisa_1.png",     "position": "left" }
-{ "cmd": "sprite", "id": "liisa", "image": "liisaBlink.json",  "position": "60%,100" }
+    <h2 id="sprites">Sprites</h2>
+<pre><code>{ "cmd": "sprite", "id": "liisa", "file": "liisa_1.png", "position": "left" }
+{ "cmd": "sprite", "id": "liisa", "file": "liisaBlink.json" }
+{ "cmd": "sprite", "id": "liisa", "position": "60%,100" }
 { "cmd": "sprite_remove", "id": "liisa" }</code></pre>
-    <p><code>image</code> is relative to <code>qml/game/assets/sprites/</code> — do not start it with
-    <code>sprites/</code>. It can be:</p>
+    <p>The <code>id</code> is a name you choose. Use the same <code>id</code> again to change a sprite
+    that is on screen. Only what you mention changes: without <code>position</code> the sprite stays
+    where it is, and without <code>file</code> it keeps its image. In the example, Liisa appears on
+    the left, starts blinking there, and then moves.</p>
+    <p><code>file</code> is relative to <code>qml/game/assets/sprites/</code>. It can be:</p>
     <ul>
       <li>a plain <code>.png</code>, <code>.jpg</code> or <code>.jpeg</code> image, or</li>
       <li>a <code>.json</code> <em>sprite object</em>: several stacked images with animations, such
@@ -115,40 +153,45 @@
     <p>A sprite is 90% of the screen height, and as wide as its first image. <code>position</code>:</p>
     <ul>
       <li><code>left</code> and <code>right</code>: against that side of the screen, at the bottom;</li>
-      <li><code>center</code>, or any other word: centred at the bottom. Leaving <code>position</code>
-      out does the same, but logs a warning;</li>
+      <li><code>center</code>: centred at the bottom. A new sprite without a <code>position</code>
+      also goes there, with a warning in the console;</li>
       <li>a percentage pair like <code>"60%,100"</code> to place it by hand. The first number is
       where the sprite's horizontal centre goes, as a percentage of the screen width. The second is
       where its <em>bottom edge</em> goes, as a percentage of the screen height: <code>100</code>
       stands the sprite on the bottom of the screen, <code>0</code> puts it entirely above the
       screen.</li>
     </ul>
+    <p>Any other <code>position</code> is a mistake that <a href="#game-check">stops the game from
+    starting</a>.</p>
 
-    <h2>Jumping and labels</h2>
+    <h2 id="jumping">Jumping and labels</h2>
 <pre><code>{ "cmd": "label", "label": "dont_panic" }
 { "cmd": "jump",  "label": "dont_panic" }
 { "cmd": "jump",  "scene": "scene_0002" }
+{ "cmd": "jump",  "scene": "scene_0002", "label": "at_the_station" }
 { "cmd": "jump_if", "condition": { "var": "panic", "op": "&gt;=", "value": 3 }, "label": "meltdown" }</code></pre>
     <ul>
-      <li>A <code>label</code> jump stays inside the current scene. A <code>scene</code> jump loads
-      that scene and starts at its first command; there is no way to jump to a label in another
+      <li>Only a <code>label</code>: continue at that label in the current scene.</li>
+      <li>Only a <code>scene</code>: continue at the first command of that scene.</li>
+      <li>Both: continue at that label in that scene.</li>
+      <li>The background, sprites, music and styles stay as they are when the story goes to another
       scene.</li>
-      <li>If a jump has both <code>label</code> and <code>scene</code>, <code>label</code> wins and
-      <code>scene</code> is silently ignored.</li>
-      <li>A jump to a label that does not exist is logged and the script carries on with the next
-      command.</li>
-      <li>A jump to a scene that does not exist, or whose file is not valid, logs an error and leaves
-      the game where it is. The next tap carries on with the command after the jump.</li>
-      <li>Duplicate labels in one scene are not an error: the last one wins, and the earlier one
-      becomes unreachable.</li>
       <li><code>jump_if</code> with a false condition falls through to the next command.
       Conditions are covered in <a href="variables.html">Variables and conditions</a>.</li>
     </ul>
-    <div class="todo"><strong>Loops need a tap in them</strong> — the engine runs non-waiting
-    commands by calling itself, so a loop made only of <code>jump</code> / <code>jump_if</code> /
-    <code>set</code> commands, with no <code>say</code> or <code>choice</code> inside it, does not loop
-    forever: it crashes the game with a stack overflow. Make sure every loop contains something the
-    player has to tap through.</div>
+    <div class="todo"><strong>Loops need a tap in them</strong> — a loop without a <code>say</code>
+    or a <code>choice</code> crashes the game if it goes on for too long. The check at start-up finds
+    loops that can never end, but it can't tell whether a <code>jump_if</code> will ever get the
+    story out of a loop. Make sure every loop contains something the player has to tap
+    through.</div>
+
+    <h3 id="saves">Labels protect saved games</h3>
+    <p>A saved game remembers its place as a number of commands below the nearest label above it.
+    When you publish an update of your game, you can add and remove commands above that label, and
+    the saved games of your players still continue at the right place. A change between the label and
+    the saved place does move it.</p>
+    <p>So put a label in every long stretch, even if nothing jumps to it, and don't rename or remove
+    labels, or scene files, in an update.</p>
 
     <h2 id="choices">Choices</h2>
 <pre><code>{
@@ -179,15 +222,15 @@
       <tr><th>Key</th><th>Meaning</th></tr>
       <tr><td><code>text</code></td><td>The option label. Interpolated like dialogue. (<code>text_key</code> shows a bracketed placeholder for now.)</td></tr>
       <tr><td><code>condition</code></td><td>Option is hidden unless this is true. <code>null</code> or absent means always visible.</td></tr>
-      <tr><td><code>effects</code></td><td>List of <code>set</code>-style changes (<code>var</code>, <code>op</code>, <code>value</code> or <code>from</code>) applied when the option is picked.</td></tr>
-      <tr><td><code>label</code></td><td>Label in this scene to continue at.</td></tr>
-      <tr><td><code>scene</code></td><td>Scene to continue in, from its first command. Same rules as <code>jump</code>: if both are present, <code>label</code> wins.</td></tr>
+      <tr><td><code>effects</code></td><td>List of <code>set</code>-style changes (<code>var</code>, <code>op</code>, <code>value</code> or <code>from</code>) applied when the option is picked. <code>op</code> can be left out to simply set the value.</td></tr>
+      <tr><td><code>label</code></td><td>Label to continue at.</td></tr>
+      <tr><td><code>scene</code></td><td>Scene to continue in, from its first command. With a <code>label</code> as well: that label in that scene, just like <code>jump</code>.</td></tr>
     </table>
     <p>An option with neither <code>label</code> nor <code>scene</code> simply carries on with the
-    command after the choice. That is deliberate, so you do not have to write a label and a jump for
-    "and then continue". The engine still logs a note, in case it was a typo — if an option does not
-    branch, check the console for that note and the option's key names. The key is
-    <code>label</code> or <code>scene</code>, <strong>not</strong> <code>next</code>.</p>
+    command after the choice, so you do not have to write a label and a jump for "and then
+    continue". The engine logs a note when that happens, in case you forgot something.</p>
+    <p>Do you want to send the player to a different scene when an option is not available? Write two
+    options with opposite conditions.</p>
     <p>If every option is hidden by its condition, the engine warns and skips the whole choice rather
     than trapping the player — so make sure at least one option has no condition, or the player may
     never see the menu. How the menu looks is set in the <a href="theming.html">choice style</a>.</p>
@@ -201,88 +244,98 @@
     active before. If it cannot be loaded, the engine logs a warning and that category goes back to
     the engine default. An unknown category is logged and ignored. The active style is saved with
     the game. Build style files with the <a href="../../../tools/textbox.html">textbox</a> and
-    <a href="../../../tools/choice.html">choice</a> style generators. A <code>hud</code> style can be
-    switched, but there is no on-screen HUD to apply it to yet.</p>
+    <a href="../../../tools/choice.html">choice</a> style generators. The HUD does not exist
+    yet, so a <code>hud</code> style has no effect.</p>
 
     <h2 id="audio">Audio</h2>
+    <table>
+      <tr><th>Command</th><th>For</th><th>Volume slider</th></tr>
+      <tr><td><code>audio_music</code></td><td>One piece of background music at a time</td><td><code>music</code></td></tr>
+      <tr><td><code>audio_sfx</code></td><td>Sounds that play once</td><td><code>sfx</code></td></tr>
+      <tr><td><code>audio_ambience</code></td><td>Sounds that repeat, up to four at a time</td><td><code>ambience</code></td></tr>
+    </table>
     <p>Audio files live under <code>qml/game/assets/audio/</code> and are named relative to it, for
-    example <code>music/Origami.mp3</code> or <code>sfx/boink.mp3</code>. Every command here scales
-    its volume by the volume slider of its channel on the Settings screen: <code>music</code> for
-    <code>audio_bg</code>, <code>game_fx</code> for <code>audio_fx</code> and <code>looping_fx</code>
-    for <code>audio_loop</code>. These channels always exist; the
-    <a href="manifest.html">manifest</a> can relabel them, change their default volume or hide their
-    slider, but does not need to mention them. A <code>volume</code> in a command is a
-    multiplier from 0 to 1 on top of that slider (default 1).</p>
+    example <code>music/Origami.mp3</code> or <code>sfx/boink.mp3</code>.</p>
+    <p>Two keys work the same wherever you can use them:</p>
+    <ul>
+      <li><code>volume</code> goes from 0 to 1 and defaults to 1. It is multiplied by the player's
+      volume slider for that command. The <a href="manifest.html#audio-channels">manifest</a> can
+      give the sliders another name or starting value, or hide them.</li>
+      <li><code>fade_duration</code> (not for <code>audio_sfx</code>) is in milliseconds. Leave it out for a fade of 800, or write
+      <code>0</code> to make the change instant.</li>
+    </ul>
 
-    <h3>audio_bg — background music</h3>
-<pre><code>{ "cmd": "audio_bg", "action": "setMusic", "tracks": ["music/Origami.mp3"], "fadeTime": 800 }
-{ "cmd": "audio_bg", "action": "setVolume", "volume": 0.4, "fadeTime": 1000 }
-{ "cmd": "audio_bg", "action": "pause" }
-{ "cmd": "audio_bg", "action": "resume" }
-{ "cmd": "audio_bg", "action": "stop", "fadeTime": 2000 }</code></pre>
+    <h3>audio_music — background music</h3>
+<pre><code>{ "cmd": "audio_music", "action": "play", "tracks": ["music/Origami.mp3"] }
+{ "cmd": "audio_music", "action": "set_volume", "volume": 0.4, "fade_duration": 1000 }
+{ "cmd": "audio_music", "action": "pause" }
+{ "cmd": "audio_music", "action": "resume" }
+{ "cmd": "audio_music", "action": "stop", "fade_duration": 2000 }</code></pre>
     <table>
       <tr><th><code>action</code></th><th>Keys</th><th>Effect</th></tr>
-      <tr><td><code>setMusic</code></td><td><code>tracks</code> (required, a list), <code>loop</code>, <code>transition</code>, <code>fadeTime</code>, <code>volume</code></td>
-          <td>Starts the listed tracks, crossfading away from whatever was playing. Several tracks play
-              in order; with <code>loop</code> (default <code>true</code>) the list starts over after
-              the last one, and a single looping track repeats. <code>"transition": "cut"</code>
-              switches instantly; anything else fades over <code>fadeTime</code> milliseconds
-              (default 800).</td></tr>
-      <tr><td><code>setVolume</code></td><td><code>volume</code>, <code>fadeTime</code></td><td>Fades the current music to a new multiplier. No <code>fadeTime</code> changes it at once.</td></tr>
-      <tr><td><code>stop</code></td><td><code>fadeTime</code></td><td>Fades out and clears the track list. No <code>fadeTime</code> stops at once.</td></tr>
-      <tr><td><code>pause</code>, <code>resume</code></td><td>—</td><td>Pauses and resumes the current track.</td></tr>
+      <tr><td><code>play</code></td><td><code>tracks</code> (required, a list), <code>loop</code>, <code>volume</code>, <code>fade_duration</code></td>
+          <td>Plays the listed tracks, crossfading away from whatever was playing. Several tracks play
+              in order. With <code>loop</code> (default <code>true</code>) the list starts over after
+              the last one.</td></tr>
+      <tr><td><code>set_volume</code></td><td><code>volume</code> (required), <code>fade_duration</code></td><td>Changes the volume of the music.</td></tr>
+      <tr><td><code>stop</code></td><td><code>fade_duration</code></td><td>Fades out and stops the music.</td></tr>
+      <tr><td><code>pause</code>, <code>resume</code></td><td>—</td><td>Pauses the music, and continues at the same place.</td></tr>
     </table>
-    <p>The track list, the current track and the volume are saved with the game. After loading, the
-    current track starts again from its beginning. Whether the music was paused is not saved, so it
-    plays.</p>
+    <p>Playing the tracks that are already playing does not restart them. Only the volume changes: to
+    <code>volume</code>, or to 1 if you leave it out. So every scene can simply say which music
+    belongs to it. The music does start again if you change <code>loop</code>.</p>
 
-    <h3>audio_fx — one-shot effects</h3>
-<pre><code>{ "cmd": "audio_fx", "file": "sfx/boink.mp3" }
-{ "cmd": "audio_fx", "file": "sfx/tram_distant.mp3", "volume": 0.5 }</code></pre>
-    <p>Plays the file once, on the <code>game_fx</code> channel, and carries on straight away. Up to
-    four effects can play at the same time; a fifth is skipped with a warning. That limit is also
-    the hint that long or repeating sounds do not belong here — use <code>audio_loop</code>.</p>
+    <h3>audio_sfx — sound effects</h3>
+<pre><code>{ "cmd": "audio_sfx", "file": "sfx/boink.mp3" }
+{ "cmd": "audio_sfx", "file": "sfx/tram_distant.mp3", "volume": 0.5 }</code></pre>
+    <p>Plays the file once and carries on straight away. Up to four effects can play at the same
+    time; a fifth is skipped with a warning. Long or repeating sounds do not belong here — use
+    <code>audio_ambience</code>.</p>
 
-    <h3>audio_loop — looping effects</h3>
-<pre><code>{ "cmd": "audio_loop", "action": "start",   "id": "rain", "file": "sfx/rain.mp3", "volume": 0.6, "fadeTime": 1500 }
-{ "cmd": "audio_loop", "action": "stop",    "id": "rain", "fadeTime": 1500 }
-{ "cmd": "audio_loop", "action": "stopAll", "fadeTime": 500 }</code></pre>
-    <p>For ambience. <code>id</code> is a name you choose, used to stop that loop later. Up to four
-    loops can run at once. Starting an <code>id</code> that is already playing the same file only
-    adjusts its volume. Stopping an unknown <code>id</code> is logged and ignored.</p>
-    <p>All loops and the music stop when a new game starts, when the story ends and when a save is
-    loaded. Running loops are saved with the game, so loading a save then starts the loops and music
-    that were playing when it was made.</p>
-    <div class="note"><strong>Changing the file of a running loop.</strong> Do not start an
-    <code>id</code> that is still playing with a different <code>file</code>. Because of a bug in the
-    engine, the new loop can then no longer be stopped from the script. Stop the old loop and start
-    the new one under another <code>id</code>.</div>
+    <h3>audio_ambience — repeating sounds</h3>
+<pre><code>{ "cmd": "audio_ambience", "action": "play", "id": "rain", "file": "sfx/rain.mp3", "volume": 0.6 }
+{ "cmd": "audio_ambience", "action": "set_volume", "id": "rain", "volume": 0.2, "fade_duration": 3000 }
+{ "cmd": "audio_ambience", "action": "stop", "id": "rain" }
+{ "cmd": "audio_ambience", "action": "stop_all", "fade_duration": 500 }</code></pre>
+    <table>
+      <tr><th><code>action</code></th><th>Keys</th><th>Effect</th></tr>
+      <tr><td><code>play</code></td><td><code>id</code>, <code>file</code> (both required), <code>volume</code>, <code>fade_duration</code></td>
+          <td>Plays the file over and over. <code>id</code> is a name you choose, to change or stop
+              this sound later.</td></tr>
+      <tr><td><code>set_volume</code></td><td><code>id</code>, <code>volume</code> (both required), <code>fade_duration</code></td><td>Changes the volume of that sound.</td></tr>
+      <tr><td><code>stop</code></td><td><code>id</code> (required), <code>fade_duration</code></td><td>Fades out and stops that sound.</td></tr>
+      <tr><td><code>stop_all</code></td><td><code>fade_duration</code></td><td>Fades out and stops all of them.</td></tr>
+    </table>
+    <p>Playing an <code>id</code> again with the same file only changes its volume. With another file,
+    the new sound takes its place.</p>
+
+    <h3>Audio and saved games</h3>
+    <p>A saved game remembers the music, the ambience and their volumes. After loading, each sound
+    starts from its beginning, and music that was paused plays. All audio stops when a new game
+    starts and when the story ends.</p>
 
     <h2>Things that surprise people</h2>
     <ul>
-      <li>Choice options branch with <code>label</code> or <code>scene</code>, never
-      <code>next</code>, and <code>alt_scene</code> does nothing.</li>
-      <li><code>set</code> copies a value from a variable or setting with a <code>from</code> block.
-      <code>from_setting</code> is not supported.</li>
-      <li>Each kind of path has its own base folder: sprites are relative to
-      <code>assets/sprites/</code>, backgrounds to <code>assets/</code>, audio to
-      <code>assets/audio/</code>.</li>
-      <li>Variables and settings share one lookup namespace for <code>%name%</code> text and
-      <code>flag</code> conditions; see <a href="variables.html">Variables and conditions</a>.</li>
+      <li>Each kind of file has its own folder: backgrounds start in <code>assets/bg/</code>, sprites
+      in <code>assets/sprites/</code> and audio in <code>assets/audio/</code>. Don't repeat that
+      folder in <code>file</code>.</li>
+      <li><code>volume</code> in a command goes from 0 to 1, but the starting value of a volume slider
+      in <code>game.json</code> goes from 0 to 100.</li>
+      <li>A variable and a setting can't have the same name. See
+      <a href="variables.html">Variables and conditions</a>.</li>
     </ul>
 
     <h2 id="planned">Planned, not implemented yet</h2>
     <p>These are part of the design but the engine does not do them yet. Putting one in a script
-    does no harm — an unknown command is logged and skipped — but it has no effect either.</p>
+    does no harm, but it has no effect either. The planned commands give a warning in the console.</p>
     <table>
       <tr><th>Command or key</th><th>Intended use</th></tr>
       <tr><td>End card for <code>end</code></td><td><code>end</code> itself works, as a stopgap (see above): it fades out the audio and returns to the title page. The planned version shows an end card first.</td></tr>
       <tr><td><code>wait</code></td><td>Pause for a number of milliseconds before continuing.</td></tr>
-      <tr><td><code>show_hud</code> and the HUD itself</td><td>Show or hide a variable value in an on-screen overlay, drawn with the <code>hud</code> style.</td></tr>
+      <tr><td><code>hud</code> and the HUD itself</td><td>Show or hide a variable value in an on-screen overlay, drawn with the <code>hud</code> style.</td></tr>
       <tr><td><code>audio_voice</code></td><td>Voiced lines on the <code>voice</code> channel.</td></tr>
       <tr><td><code>transition</code> on <code>bg</code> and <code>sprite_remove</code></td><td>Fade or slide instead of an instant change. The key is accepted and ignored.</td></tr>
       <tr><td><code>text_key</code></td><td>Look the line up in the language file for the active language. Today it shows <code>[the_key]</code>.</td></tr>
-      <tr><td><code>alt_scene</code> on choice options</td><td>An alternative scene for when the option is hidden or disabled.</td></tr>
     </table>
 
     <div class="pager">

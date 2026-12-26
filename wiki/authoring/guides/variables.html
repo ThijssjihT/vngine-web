@@ -28,62 +28,61 @@
     <p>Variables are saved and restored with the save game, so a loaded game continues with the
     values it had. A variable you add in an update of your game gets its <code>default</code> when an
     older save is loaded.</p>
-    <p>Declaring is not strictly required: a <code>set</code> on a name that was never declared
-    creates it on the spot. That also means a typo in a variable name quietly creates a new
-    variable instead of failing, so declare the ones you use. The one exception that is created for
-    you is the variable named by <code>save_display_variable</code> in the manifest, which gives a
-    new save its label; if you do not declare it, it starts out as <code>"empty"</code>.</p>
+    <p>If a scene uses a variable that is not declared,
+    <a href="scene-script.html#game-check">the game does not start</a>. That way a typo in a name
+    can't go unnoticed. There is one exception: the variable named by
+    <code>save_label_variable</code> in the manifest, which gives a new save its label. If you do not
+    declare it, the engine creates it with the value <code>"empty"</code>.</p>
 
     <h2>Changing a variable</h2>
-<pre><code>{ "cmd": "set", "var": "panic", "op": "set", "value": 3 }
+<pre><code>{ "cmd": "set", "var": "panic", "value": 3 }
 { "cmd": "set", "var": "panic", "op": "add", "value": 6 }
-{ "cmd": "set", "var": "gold",  "op": "set", "from": { "setting": "starting_wealth" } }</code></pre>
+{ "cmd": "set", "var": "gold",  "from": { "setting": "starting_wealth" } }</code></pre>
     <table>
       <tr><th><code>op</code></th><th>Effect</th></tr>
-      <tr><td><code>set</code></td><td>Replaces the value.</td></tr>
-      <tr><td><code>add</code></td><td>Adds. An unset variable counts as 0.</td></tr>
-      <tr><td><code>sub</code></td><td>Subtracts. An unset variable counts as 0.</td></tr>
-      <tr><td><code>mul</code></td><td>Multiplies. An unset variable counts as 0 — so multiplying an unset variable gives 0.</td></tr>
+      <tr><td>left out, or <code>set</code></td><td>Replaces the value.</td></tr>
+      <tr><td><code>add</code></td><td>Adds.</td></tr>
+      <tr><td><code>sub</code></td><td>Subtracts.</td></tr>
+      <tr><td><code>mul</code></td><td>Multiplies.</td></tr>
     </table>
-    <p>Instead of a literal <code>value</code>, a command can take its value from somewhere else
-    with <code>from</code>. <code>from</code> replaces the <em>value</em>, not the op — the op is
-    still one of the four above, so copying a setting into a variable is
-    <code>"op": "set"</code> with a <code>from</code> block:</p>
+    <p>Any other <code>op</code> stops the game from starting. <code>add</code>, <code>sub</code> and
+    <code>mul</code> are for numbers.</p>
+    <p>Instead of a <code>value</code>, a command can take its value from a variable or a setting,
+    with <code>from</code>. This works with every <code>op</code>:</p>
 <pre><code>"from": { "var": "gold" }              // another variable
 "from": { "setting": "difficulty" }    // a settings value</code></pre>
-    <p>An unknown op, or a value that resolves to nothing, is logged and ignored rather than
-    crashing the scene.</p>
+    <p>A <code>set</code> with neither <code>value</code> nor <code>from</code> does nothing, with a
+    warning in the console.</p>
 
     <h2>Conditions</h2>
     <p>A condition is an object. It names what to look at, how to compare, and what to compare
     against.</p>
 <pre><code>{ "var":     "panic",      "op": "&lt;",  "value": 3 }
 { "setting": "difficulty", "op": "==", "value": "hard" }
-{ "flag":    "arachnophobia" }</code></pre>
+{ "setting": "arachnophobia" }</code></pre>
     <table>
       <tr><th>Key</th><th>Looks at</th></tr>
       <tr><td><code>var</code></td><td>A game variable.</td></tr>
       <tr><td><code>setting</code></td><td>A value from the settings page.</td></tr>
-      <tr><td><code>flag</code></td><td>A variable, falling back to a setting of the same name.</td></tr>
     </table>
     <p><code>setting</code> is read live, so a change on the Settings screen takes effect the next
     time the condition is checked. Toggles, dropdowns, sliders and text fields are reached by the
-    plain key you gave them in the <a href="manifest.html">manifest</a>. Audio channels and language
-    selectors have no short key and are meant for the engine, not for stories.</p>
+    plain key you gave them in the <a href="manifest.html">manifest</a>. Audio channels, languages
+    and the engine's own settings can't be read by a scene.</p>
     <p>Operators: <code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>,
     <code>&gt;</code>, <code>&gt;=</code>. Comparison is strict, so <code>3</code> and
     <code>"3"</code> are not equal — keep your types consistent with what you declared.</p>
     <p>With no <code>op</code>, the value is simply tested for truthiness: <code>0</code>, an empty
-    string and <code>false</code> are false, everything else is true. That is the short form for a
-    flag.</p>
-    <p>No condition at all — a missing key or <code>null</code> — is true. An undefined variable,
-    an unknown setting, a missing comparison value, an unknown operator or a condition with none of
-    <code>var</code>, <code>setting</code> or <code>flag</code> is false, with a warning.</p>
-    <p><strong>Variables and settings share names.</strong> In <code>flag</code> conditions and in
-    <code>%name%</code> text the variable is looked up first, so a variable and a setting with the
-    same name hide the setting. <code>var</code> and <code>setting</code> conditions only ever look
-    in their own place. Avoid giving a variable the same name as a toggle, dropdown, slider or text
-    field; the <a href="../../../tools/manifest.html">manifest generator</a> warns when you do.</p>
+    string and <code>false</code> are false, everything else is true. That is handy for toggles, and
+    for variables that are <code>true</code> or <code>false</code>.</p>
+    <p>No condition at all — a missing key or <code>null</code> — is true. An unknown variable, setting
+    or operator, or a condition with neither <code>var</code> nor <code>setting</code>, stops the game
+    from starting. An operator without a <code>value</code> is false, with a warning in the
+    console.</p>
+    <p><strong>Variables and settings share their names.</strong> A variable can't have the same name
+    as a toggle, dropdown, slider or text field, because <code>%name%</code> in a text can mean either
+    one. The game does not start if they do, and the
+    <a href="../../../tools/manifest.html">manifest generator</a> warns you.</p>
 
     <h2>Where conditions are used</h2>
 <pre><code>{ "cmd": "jump_if", "condition": { "var": "panic", "op": "&gt;=", "value": 3 }, "label": "meltdown" }</code></pre>
@@ -93,11 +92,12 @@
     <code>value</code> or <code>from</code>.</p>
 
     <h2>Showing variables in text</h2>
-    <p>Wrap the name in percent signs. The engine looks for a variable first, then a setting. This
+    <p>Wrap the name in percent signs. The name can be a variable or a setting. This
     works in dialogue text, speaker names and choice option text.</p>
 <pre><code>{ "cmd": "say", "speaker": "Liisa", "text": "Like this, %player_title%?" }</code></pre>
     <p>Names must start with a letter or underscore and contain only letters, digits and
-    underscores. An unknown name is left in the text as written, so a typo shows up on screen.</p>
+    underscores. An unknown name is left in the text as written, with a warning in the
+    console.</p>
 
     <div class="todo"><strong>Planned</strong> — the design also describes built-in read-only
     variables: <code>current_language</code>, <code>playtime_seconds</code> and

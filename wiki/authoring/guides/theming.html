@@ -31,6 +31,12 @@
     changes — everything you leave out keeps working, and keeps following the engine default if
     that default ever changes.</p>
 
+    <p>Beside <code>base</code> and <code>style</code>, the file can have a <code>comment</code> for
+    your own notes. See <a href="scene-script.html#comments">Comments</a>.</p>
+    <div class="todo"><strong>Check your spelling</strong> — a mistyped key in a style file is ignored
+    without a warning. If a value seems to do nothing, compare its name with the tables on this
+    page.</div>
+
     <h2>Inheritance</h2>
 <pre><code>{
     "base": "boring_textbox",
@@ -79,7 +85,7 @@
     "style": {
         "position": "bottom",
         "height": 0.25,
-        "margins": { "left": 0, "right": 0, "top": 0, "bottom": 0 },
+        "margin": { "left": 0, "right": 0, "top": 0, "bottom": 0 },
         "padding": { "left": 24, "right": 24, "top": 24, "bottom": 24 },
         "background": { "color": "#000000", "opacity": 0.7 },
         "border": { "width": 0, "color": "#000000", "opacity": 1 },
@@ -90,7 +96,7 @@
       <tr><th>Key</th><th>Meaning</th></tr>
       <tr><td><code>position</code></td><td><code>bottom</code>, <code>center</code> or <code>top</code>.</td></tr>
       <tr><td><code>height</code></td><td>Fraction of the height left between the top and bottom margins, 0 to 1. All four margins apply whatever the position, so <code>position</code> only matters below 1.</td></tr>
-      <tr><td><code>margins</code></td><td>Space outside the box, in scaled pixels.</td></tr>
+      <tr><td><code>margin</code></td><td>Space outside the box, in scaled pixels.</td></tr>
       <tr><td><code>padding</code></td><td>Space between the box edge and the text, in scaled pixels.</td></tr>
       <tr><td><code>background</code></td><td>Fill colour and its opacity (0 to 1).</td></tr>
       <tr><td><code>border</code></td><td>Border width in scaled pixels, plus colour and opacity.</td></tr>
@@ -116,7 +122,7 @@
             "columns": 1,
             "spacing": 16,
             "width": 0.8,
-            "margins":    { "left": 0, "right": 0, "top": 0, "bottom": 0 },
+            "margin":     { "left": 0, "right": 0, "top": 0, "bottom": 0 },
             "padding":    { "left": 0, "right": 0, "top": 0, "bottom": 0 },
             "background": { "color": "#000000", "opacity": 0 },
             "border":     { "width": 0, "color": "#000000", "opacity": 1 },
@@ -137,7 +143,7 @@
       <tr><td><code>grid.columns</code></td><td>Number of columns the options are laid out in. Columns share the block's width equally.</td></tr>
       <tr><td><code>grid.spacing</code></td><td>Gap between options, horizontally and vertically.</td></tr>
       <tr><td><code>grid.width</code></td><td>Width of the block as a fraction (0 to 1) of the screen width left after the left and right margins.</td></tr>
-      <tr><td><code>grid.margins</code></td><td>Space kept free around the block. The block is centred in what is left, both ways, so unequal margins move it. Its height always comes from its contents.</td></tr>
+      <tr><td><code>grid.margin</code></td><td>Space kept free around the block. The block is centred in what is left, both ways, so unequal margins move it. Its height always comes from its contents.</td></tr>
       <tr><td><code>grid.padding</code></td><td>Space between the block's edge and the options.</td></tr>
       <tr><td><code>grid.background</code>, <code>grid.border</code>, <code>grid.radius</code></td><td>Fill, border and corners of the block. The default background is fully transparent.</td></tr>
       <tr><td><code>option.min_height</code></td><td>Minimum height of one option box. An option is otherwise as tall as its text plus padding.</td></tr>
@@ -149,17 +155,8 @@
     shows a style that overrides most of these.</p>
 
     <h2>The HUD style</h2>
-    <p>The HUD category currently has a two-key default:</p>
-<pre><code>{
-    "style": {
-        "color": "#000000",
-        "opacity": 0.7
-    }
-}</code></pre>
-    <div class="todo"><strong>Planned</strong> — the HUD itself. A <code>hud</code> style file can be
-    written and switched to with the <code>style</code> command, but the engine does not draw a HUD
-    yet (<code>show_hud</code> is not implemented), so it has no visible effect. Expect the schema to
-    grow, as the textbox and choice styles have.</div>
+    <div class="todo"><strong>Planned</strong> — there is no HUD yet, so a <code>hud</code> style has no
+    effect. Its keys are not final. Wait with making one until the HUD is there.</div>
 
     <h2>Building one</h2>
     <p>The <a href="../../../tools/textbox.html">textbox</a> and
