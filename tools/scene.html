@@ -490,13 +490,14 @@
         return (e.id || "?") + " → " + (e.file || "same picture") + " @ " + (e.position || "same position");
       },
       body: function (e, box) {
-        box.className = "cmd-body three";
+        box.className = "cmd-body two";
         box.appendChild(cell("id", input(e.id, function (v) { e.id = v; touch(); },
           { spell: false, list: "dlSprite", placeholder: "liisa" })));
-        box.appendChild(cell("file, in assets/sprites/", input(e.file, function (v) { e.file = v; touch(); },
-          { spell: false, placeholder: "blank = no change" })));
         box.appendChild(cell("position", input(e.position, function (v) { e.position = v; touch(); },
           { spell: false, placeholder: "blank = no change" })));
+        /* a row of its own: file names are long, and so is this caption */
+        box.appendChild(cell("file, in assets/sprites/", input(e.file, function (v) { e.file = v; touch(); },
+          { spell: false, placeholder: "blank = no change" }), "span"));
         note(box, "<code>file</code> is a picture (<code>.png</code>, <code>.jpg</code>, " +
           "<code>.jpeg</code>) or an animated sprite object (<code>.json</code>, made with the " +
           "<a href=\"sprite-object.html\">sprite object editor</a>), for example " +
@@ -586,7 +587,7 @@
       body: function (e, box) {
         box.className = "cmd-body one";
         box.appendChild(conditionEditor(e, "condition", "condition"));
-        var t = elt("div"); targetBody(e, t); t.style.marginTop = ".35rem";
+        var t = elt("div"); targetBody(e, t); t.style.margin = ".35rem 0 0";
         box.appendChild(t);
         note(box, "When the condition is false the scene simply carries on with the next command.");
       }
@@ -1129,7 +1130,7 @@
     head.appendChild(tools);
     box.appendChild(head);
 
-    var textRow = elt("div", "cmd-body say");
+    var textRow = elt("div", "cmd-body");
     textRow.style.margin = "0";
     textRow.appendChild(cell("as", select([["text", "text"], ["key", "text_key"]], o._mode,
       function (v) { o._mode = v; redraw(); })));

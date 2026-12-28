@@ -701,8 +701,12 @@
       vol.placeholder = ch.defaultVolume;
       vol.value = o["default"] === null ? "" : o["default"];
       vol.addEventListener("input", function () {
-        o["default"] = vol.value.trim() === "" ? null : num(vol.value, ch.defaultVolume);
+        o["default"] = vol.value.trim() === "" ? null : Math.round(num(vol.value, ch.defaultVolume));
         render();
+      });
+      /* Rounds the box itself only once editing is done, so typing is not interrupted */
+      vol.addEventListener("change", function () {
+        if (o["default"] !== null) vol.value = o["default"];
       });
       row.appendChild(cell("default", vol));
 
@@ -1143,10 +1147,11 @@
                                  "label was dropped, so the engine label is used again."]);
           }
         } else if (f === "default") {
-          o["default"] = num(val, null);
-          if (o["default"] === null || typeof val !== "number")
+          var parsed = num(val, null);
+          o["default"] = parsed === null ? null : Math.round(parsed);
+          if (o["default"] === null || o["default"] !== val)
             audioLoadNotes.push(["warn", "Audio channel <code>" + esc(k) + "</code>: the default " +
-                                 "“" + esc(val) + "” was not a number" +
+                                 "“" + esc(val) + "” was not a whole number" +
                                  (o["default"] === null ? " and was dropped." : " and has been converted.")]);
         } else if (f === "hidden") {
           if (typeof val !== "boolean")

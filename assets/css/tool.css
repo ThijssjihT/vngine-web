@@ -436,7 +436,8 @@ textarea:focus { outline: none; border-color: var(--accent-dim); }
 .cmd-tools button:hover { color: var(--accent); border-color: var(--accent-dim); }
 .cmd-tools button.danger:hover { color: var(--warn); border-color: color-mix(in oklch, var(--warn) 40%, transparent); }
 
-.cmd-body { display: grid; gap: .4rem .5rem; margin: .45rem 0 0 2.4rem; }
+/* align-items: end keeps the inputs in a row level when one caption wraps */
+.cmd-body { display: grid; gap: .4rem .5rem; align-items: end; margin: .45rem 0 0 2.4rem; }
 .cmd-body.hidden { display: none; }
 .cf { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
 .cf > span {
@@ -446,6 +447,8 @@ textarea:focus { outline: none; border-color: var(--accent-dim); }
   color: var(--fg-faint);
 }
 .cf input, .cf select, .cf textarea { font-size: .88rem; padding: .3rem .4rem; }
+/* browsers draw a select a few pixels lower than a text input */
+.cf input[type="text"], .cf input[type="number"], .cf select { height: 2.2rem; }
 .cf textarea { line-height: 1.45; }
 .cf.flat { flex-direction: row; align-items: center; gap: .4rem; }
 .cf.span { grid-column: 1 / -1; }
@@ -454,17 +457,17 @@ textarea:focus { outline: none; border-color: var(--accent-dim); }
 .cmd-note.warn { color: var(--warn); }
 
 /* per-command body layouts */
-.cmd-body.say        { grid-template-columns: 10rem 4.4rem minmax(0, 1fr); }
+.cmd-body.say        { grid-template-columns: 10rem 4.4rem minmax(0, 1fr); align-items: start; }
 .cmd-body.two        { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.cmd-body.three      { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .cmd-body.four       { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.cmd-body.target     { grid-template-columns: 12rem minmax(0, 1fr); }
-.cmd-body.target.with-scene { grid-template-columns: 8.5rem repeat(2, minmax(0, 1fr)); }
+.cmd-body.target     { grid-template-columns: minmax(0, 4fr) minmax(0, 3fr); }
+/* three fields: the last one moves to a second row when the column is narrow */
+.cmd-body.target.with-scene { grid-template-columns: repeat(auto-fit, minmax(8.2rem, 1fr)); }
 .cmd-body.one        { grid-template-columns: minmax(0, 1fr); }
 .cmd-body.auto       { grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); }
 
 @media (max-width: 700px) {
-  .cmd-body, .cmd-body.say, .cmd-body.two, .cmd-body.three,
+  .cmd-body, .cmd-body.say, .cmd-body.two,
   .cmd-body.four, .cmd-body.auto, .cmd-body.target, .cmd-body.target.with-scene { grid-template-columns: minmax(0, 1fr); }
   .cmd-body { margin-left: 0; }
 }

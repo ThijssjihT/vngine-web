@@ -15,7 +15,7 @@
   <p class="lede">Builds a sprite object: a <code>.json</code> file that stacks several images in
   layers and animates them, such as a character who blinks. Save it under
   <code>qml/game/assets/sprites/</code> and name it in a scene's <code>sprite</code> command
-  instead of a <code>.png</code>. Load your sprites folder to see the real images in the
+  instead of a <code>.png</code>. Load your sprites to fill the asset list and see them in the
   preview. Nothing is uploaded.</p>
 
   <div class="tool">
@@ -34,27 +34,27 @@
       </fieldset>
 
       <fieldset>
-        <legend>Images — preview only</legend>
+        <legend>Sprites</legend>
         <div class="btn-row">
-          <label class="btn" for="folderInput">Load sprites folder…</label>
+          <label class="btn" for="folderInput">Load sprites from folder…</label>
           <input type="file" id="folderInput" webkitdirectory directory multiple hidden>
-          <label class="btn" for="imagesInput">Add images as assets…</label>
+          <label class="btn" for="imagesInput">Load sprites…</label>
           <input type="file" id="imagesInput" accept=".png,.jpg,.jpeg,image/png,image/jpeg" multiple hidden>
-          <button type="button" class="btn" id="clearImages">Forget images</button>
+          <button type="button" class="btn" id="forgetSprites">Forget sprites</button>
         </div>
-        <p class="so-libstate" id="libState">No images loaded.</p>
+        <div id="prefixList"></div>
+        <p class="so-libstate" id="libState"></p>
         <div class="field" id="openJsonRow" hidden>
           <label for="openJson">Open from folder</label>
           <select id="openJson"></select>
         </div>
-        <div class="btn-row" id="fixPathsRow" hidden>
-          <button type="button" class="btn" id="fixPaths">Use full paths</button>
-          <span class="note" id="fixPathsNote"></span>
-        </div>
-        <p class="hint">Pick your game's <code>assets/sprites</code> folder (picking
-        <code>assets</code> or the whole game folder works too). Image paths are always relative
-        to <code>assets/sprites/</code>, wherever the sprite object itself is saved. Images stay
-        in your browser and nothing about them is written into the file.</p>
+        <p class="hint">Every sprite you load becomes an asset. From a folder, its path starts with
+        the folder's name; without a folder it has no prefix. Correct a prefix here if the folder
+        sits deeper inside <code>assets/sprites/</code>, such as <code>Liisa/GreenDress/</code>.</p>
+        <p class="hint">To give another character or outfit the same animations, forget the sprites
+        and load the new ones: assets used in an animation stay, and take the new image with the
+        same file name. Images stay in your browser; only their paths are written into the
+        file.</p>
       </fieldset>
 
       <fieldset>
@@ -147,6 +147,7 @@
         <div class="so-sprite" id="sprite"></div>
         <div class="so-refused" id="refused" hidden>Not shown — the engine refuses this file.<br>
           See the red notices below.</div>
+        <div class="so-refused" id="blank" style="color:#fff" hidden>Nothing to show yet.</div>
       </div>
 
       <div class="btn-row so-playrow">
@@ -249,11 +250,15 @@
   function starterDoc() {
     return {
       layers:     [ { id: "main", z: 0, _extra: {} } ],
-      assets:     [ { id: "base", layer: "main", file: "character/base.png", _extra: {} } ],
-      animations: [ { id: "idle", type: "once",
-                      steps: [ { asset: "base", _extra: {} } ], _extra: {} } ],
-      _extra: {}
+      assets:     [],
+      animations: [],
+      _extra:     {}
     };
+  }
+
+  /* Nothing loaded or added yet: a fresh page, not a faulty file. */
+  function isBlank() {
+    return !doc.assets.length && !doc.animations.length && !loadNotes.length;
   }
 
   var doc = starterDoc();
@@ -277,18 +282,19 @@
 
   /* ============================================================ library */
   /* Images the user loaded, keyed by their path relative to assets/sprites/.
-     Only for the preview; nothing here reaches the JSON. */
+     The images themselves are only for the preview; the JSON gets their paths.
+     Each belongs to a group: the images that share one editable prefix. A prefix
+     is "" or ends in "/". */
 
   var library = {
-    byPath:    {},      /* path -> { url, w, h, ready } */
-    folder:    null,    /* the folder read as assets/sprites/, if one was loaded */
-    jsonFiles: {},      /* path -> File: sprite objects found in that folder */
-    picked:    0        /* images added one by one, keyed by bare file name */
+    byPath:    {},      /* path -> { url, w, h, ready, group } */
+    groups:    [],      /* { prefix } */
+    jsonFiles: {}       /* path -> { file, group }: sprite objects found in loaded folders */
   };
 
-  function libAdd(path, file) {
+  function libAdd(path, file, group) {
     if (library.byPath[path]) URL.revokeObjectURL(library.byPath[path].url);
-    var entry = { url: URL.createObjectURL(file), w: 0, h: 0, ready: false };
+    var entry = { url: URL.createObjectURL(file), w: 0, h: 0, ready: false, group: group };
     library.byPath[path] = entry;
     var probe = new Image();
     probe.onload = function () {
@@ -303,9 +309,21 @@
   function libClear() {
     Object.keys(library.byPath).forEach(function (p) { URL.revokeObjectURL(library.byPath[p].url); });
     library.byPath = {};
-    library.folder = null;
+    library.groups = [];
     library.jsonFiles = {};
-    library.picked = 0;
+  }
+
+  function groupFor(prefix) {
+    var found = library.groups.filter(function (g) { return g.prefix === prefix; })[0];
+    if (!found) {
+      found = { prefix: prefix };
+      library.groups.push(found);
+    }
+    return found;
+  }
+
+  function pathsIn(map, group) {
+    return Object.keys(map).filter(function (p) { return map[p].group === group; });
   }
 
   function libHasAny() { return Object.keys(library.byPath).length > 0; }
@@ -328,51 +346,192 @@
     return null;
   }
 
-  /* A folder pick gives "<chosen>/<...>". If the chosen folder sits above
-     assets/sprites, cut through that; otherwise read the chosen folder itself
-     as assets/sprites. */
+  /* A folder pick gives "<chosen>/<...>"; the browser does not tell what is above
+     the chosen folder. Three cases:
+       above assets/sprites   (assets, the whole game) cut through assets/sprites/
+       "sprites" itself       its contents are the paths, no prefix
+       anything else          a folder inside sprites: its name is the prefix */
   function loadFolder(files) {
-    var images = [], jsons = [], root = null, cutAtAssets = false;
     var MARK = "assets/sprites/";
+    var images = [], jsons = [], prefix = "", cutAtAssets = false;
     Array.prototype.forEach.call(files, function (f) {
-      if ((f.webkitRelativePath || f.name).indexOf(MARK) !== -1) cutAtAssets = true;
+      if (f.webkitRelativePath.indexOf(MARK) !== -1) cutAtAssets = true;
     });
     Array.prototype.forEach.call(files, function (f) {
-      var rel = f.webkitRelativePath || f.name, path;
+      var rel = f.webkitRelativePath, rest;
       if (cutAtAssets) {
         var at = rel.indexOf(MARK);
         if (at === -1) return;                       /* outside the sprites folder */
-        path = rel.substring(at + MARK.length);
-        root = rel.substring(0, at) + "assets/sprites";
+        rest = rel.substring(at + MARK.length);
       } else {
-        var slash = rel.indexOf("/");
-        path = slash === -1 ? rel : rel.substring(slash + 1);
-        root = slash === -1 ? "" : rel.substring(0, slash);
+        var top = rel.substring(0, rel.indexOf("/") + 1);          /* "Liisa/" */
+        rest = rel.substring(top.length);
+        if (top !== "sprites/") prefix = top;
       }
-      var ext = extOf(path);
-      if (IMAGE_EXT[ext] === true) images.push([path, f]);
-      else if (ext === "json") jsons.push([path, f]);
+      var ext = extOf(baseName(rest));
+      if (IMAGE_EXT[ext] === true) images.push({ rest: rest, file: f });
+      else if (ext === "json") jsons.push({ rest: rest, file: f });
     });
 
     if (!images.length && !jsons.length) {
       alert("No .png, .jpg or .json files were found in that folder.");
       return;
     }
+    var group = groupFor(prefix);
+    jsons.forEach(function (j) { library.jsonFiles[prefix + j.rest] = { file: j.file, group: group }; });
+    loadSprites(images, prefix);
+  }
+
+  /* Loads images ({ rest, file }, rest being the path after the prefix) and turns
+     them into assets. An image fills an asset that is waiting for one if it can; a
+     path that already is an asset only gets its image refreshed; the rest are new. */
+  function loadSprites(images, prefix) {
+    var group = groupFor(prefix);
+    images.forEach(function (im) {
+      im.path = prefix + im.rest;
+      libAdd(im.path, im.file, group);
+    });
+    images.sort(function (p, q) { return p.path < q.path ? -1 : p.path > q.path ? 1 : 0; });
+    fillWaiting(images);
+
+    if (!doc.layers.length) doc.layers.push({ id: "main", z: 0, _extra: {} });
+    var layerIds = idsOf(doc.layers);
+    images.forEach(function (im) {
+      if (doc.assets.some(function (a) { return a.file === im.path; })) return;
+      var id = uniqueId(baseName(im.path).replace(/\.[^.]+$/, "").replace(/\s+/g, "_"), doc.assets);
+      doc.assets.push({ id: id, layer: layerIds[layerIds.length - 1], file: im.path, _extra: {} });
+    });
+    renderForm();
+  }
+
+  /* After "Forget sprites", animated assets wait for a new image. Best match first:
+       1. the same path
+       2. the same path after the prefix: Suit/arms/left.png fills Liisa/arms/left.png,
+          the deepest paths first, so that left.png in Suit/ itself cannot take it
+       3. the same file name
+     A match has to be the only one. If two could be meant, neither is guessed: the
+     asset keeps waiting and the image becomes a new asset. */
+  function fillWaiting(images) {
+    var open = [];                                   /* paths that assets wait for */
+    var free = images.slice(), relinked = 0;
+    doc.assets.forEach(function (a) {
+      if (a.waiting && isStr(a.file) && open.indexOf(a.file) === -1) open.push(a.file);
+    });
+
+    function fill(path, im) {
+      doc.assets.forEach(function (a) {
+        if (!a.waiting || a.file !== path) return;
+        if (path !== im.path) relinked++;
+        a.file = im.path;
+        a.waiting = false;
+      });
+      open.splice(open.indexOf(path), 1);
+      free.splice(free.indexOf(im), 1);
+    }
+    function depth(im) { return im.rest.split("/").length; }
+
+    free.slice().forEach(function (im) {
+      if (open.indexOf(im.path) !== -1) fill(im.path, im);
+    });
+    free.slice().sort(function (p, q) { return depth(q) - depth(p); }).forEach(function (im) {
+      var tail = "/" + im.rest;
+      var hits = open.filter(function (path) { return ("/" + path).slice(-tail.length) === tail; });
+      if (hits.length === 1) fill(hits[0], im);
+    });
+    open.slice().forEach(function (path) {
+      function sameName(other) { return baseName(other) === baseName(path); }
+      var hits = free.filter(function (im) { return sameName(im.path); });
+      if (hits.length === 1 && open.filter(sameName).length === 1) fill(path, hits[0]);
+    });
+
+    if (relinked) relinkNote = { count: relinked, saveAs: saveAsEl.value };
+  }
+
+  /* Still without an image. Typing the path of a loaded image ends the wait too. */
+  function isWaiting(a) { return a.waiting === true && !library.byPath[a.file]; }
+
+  /* Set when assets moved to other images, until "Save as" is changed: the new
+     sprite would otherwise be saved over the one it was made from. */
+  var relinkNote = null;
+
+  /* Forgets every image. Assets an animation uses stay, with their id and layer, and
+     wait for a new image; nothing would be lost with the others, so they go. */
+  function forgetSprites() {
+    var used = {};
+    doc.animations.forEach(function (an) { an.steps.forEach(function (s) { used[s.asset] = true; }); });
+    doc.assets = doc.assets.filter(function (a) { return used[a.id] === true; });
+    doc.assets.forEach(function (a) { a.waiting = true; });
     libClear();
-    library.folder = root || "(folder)";
-    images.forEach(function (p) { libAdd(p[0], p[1]); });
-    jsons.forEach(function (p) { library.jsonFiles[p[0]] = p[1]; });
+    relinkNote = null;
+    renderForm();
+  }
+
+  /* What was typed as a prefix, as the start of a path below assets/sprites/. */
+  function cleanPrefix(typed) {
+    var MARK = "assets/sprites/";
+    var t = (typed.trim().replace(/\\/g, "/") + "/").replace(/\/+/g, "/");
+    if (t.indexOf(MARK) !== -1) t = t.substring(t.indexOf(MARK) + MARK.length);
+    return t.replace(/^\//, "");
+  }
+
+  /* Moves a whole group: its images, the assets that show them, and the sprite
+     objects found in the same folder. Taking over another group's prefix joins them. */
+  function changePrefix(group, typed) {
+    var next = cleanPrefix(typed), old = group.prefix;
+    function moved(path) { return next + path.substring(old.length); }
+
+    var clash = next === old ? [] : pathsIn(library.byPath, group).map(moved).filter(function (p) {
+      return library.byPath[p] && library.byPath[p].group !== group;
+    });
+    if (clash.length) alert("There already is a loaded sprite at " + clash[0] + ". The prefix was not changed.");
+    if (next === old || clash.length) { renderLibrary(); return; }
+
+    var target = library.groups.filter(function (g) { return g.prefix === next; })[0];
+    var newPath = {};
+    pathsIn(library.byPath, group).forEach(function (p) { newPath[p] = moved(p); });
+    if (library.jsonFiles[saveAsEl.value] && library.jsonFiles[saveAsEl.value].group === group)
+      saveAsEl.value = moved(saveAsEl.value);
+
+    [library.byPath, library.jsonFiles].forEach(function (map) {
+      var entries = pathsIn(map, group).map(function (p) {
+        var entry = map[p];
+        delete map[p];
+        return [moved(p), entry];
+      });
+      entries.forEach(function (e) {
+        map[e[0]] = e[1];
+        if (target) e[1].group = target;
+      });
+    });
+    doc.assets.forEach(function (a) { if (newPath.hasOwnProperty(a.file)) a.file = newPath[a.file]; });
+
+    if (target) library.groups.splice(library.groups.indexOf(group), 1);
+    else group.prefix = next;
     renderForm();
   }
 
   function renderLibrary() {
     var paths = Object.keys(library.byPath).sort();
-    var parts = [];
-    if (library.folder !== null)
-      parts.push((paths.length - library.picked) + " images from <code>" + esc(library.folder) +
-                 "/</code>, read as <code>assets/sprites/</code>");
-    if (library.picked) parts.push(library.picked + " added one by one");
-    $("libState").innerHTML = parts.length ? parts.join("; ") + "." : "No images loaded.";
+    var list = $("prefixList");
+    list.innerHTML = "";
+    library.groups.forEach(function (group, i) {
+      var n = pathsIn(library.byPath, group).length;
+      if (!n) return;
+      var row = el("div", "field");
+      var label = el("label");
+      label.innerHTML = code("assets/sprites/");
+      label.htmlFor = "prefix" + i;
+      row.appendChild(label);
+      var input = textInput(group.prefix, function () {});
+      input.id = "prefix" + i;
+      input.placeholder = "no prefix";
+      input.addEventListener("change", function () { changePrefix(group, input.value); });
+      row.appendChild(input);
+      row.appendChild(el("span", "note", n + (n === 1 ? " sprite" : " sprites")));
+      list.appendChild(row);
+    });
+
+    renderWaiting();
 
     var dl = $("libPaths");
     dl.innerHTML = "";
@@ -395,6 +554,17 @@
       sel.appendChild(o);
     });
     $("openJsonRow").hidden = jsonPaths.length === 0;
+  }
+
+  function renderWaiting() {
+    var waiting = doc.assets.filter(isWaiting);
+    var text = libHasAny() ? "" : "No sprites loaded.";
+    if (waiting.length)
+      text += (text ? " " : "") + (waiting.length === 1 ? "1 asset is" : waiting.length + " assets are") +
+        " waiting for an image: " +
+        waiting.map(function (a) { return code(isStr(a.file) ? baseName(a.file) : "?"); }).join(", ") + ".";
+    $("libState").innerHTML = text;
+    $("libState").hidden = text === "";
   }
 
   /* ===================================================== load and save */
@@ -462,6 +632,7 @@
     try { next = fromJson(raw); }
     catch (e) { alert(e.message); return; }
     doc = next;
+    relinkNote = null;
     if (name) {
       saveAsEl.value = name;
       spriteIdEl.value = defaultSpriteId(name);
@@ -573,6 +744,16 @@
     function warn(m) { out.push(["warn", m]); }
     function info(m) { out.push(["info", m]); }
 
+    if (isBlank()) {
+      info("Start by loading your sprites, or open an existing sprite object. Then add an " +
+           "animation to show them.");
+      return out;
+    }
+    if (relinkNote && saveAsEl.value === relinkNote.saveAs)
+      warn((relinkNote.count === 1 ? "1 asset now shows" : relinkNote.count + " assets now show") +
+           " a different image. If this is a new sprite object, change <strong>Save as</strong> (still " +
+           code(saveAsEl.value) + ") and the sprite id for the scene, so it does not replace the old one.");
+
     /* ----- layers: buildLayersById() */
     var layerZ = {};
     if (!doc.layers.length) err("There are no layers. A sprite object needs at least one.");
@@ -603,7 +784,7 @@
         if (assetIds.hasOwnProperty(a.id)) err("Two assets are called " + code(a.id) + ".");
         else assetIds[a.id] = i;
       }
-      if (isStr(a.file)) checkFile(a, name, warn, info);
+      if (isStr(a.file)) checkFile(a, name, warn);
     });
 
     /* ----- animations: resolveAnimations() */
@@ -699,10 +880,11 @@
         info(layerName(l, i) + " has no assets on it.");
     });
 
+    checkPaths(warn);
     checkSizes(warn);
 
     if (!libHasAny())
-      info("Load your sprites folder to see the real images here, and to check every path.");
+      info("Load your sprites to see the real images here, and to check every path.");
 
     /* ----- kept from a loaded file */
     var extras = [];
@@ -723,7 +905,7 @@
     return out;
   }
 
-  function checkFile(a, name, warn, info) {
+  function checkFile(a, name, warn) {
     var f = a.file, r = resolve(f);
     if (f === "") { warn(name + " has an empty file path, so no image loads."); return; }
     if (f.charAt(0) === "/" || f.indexOf("\\") !== -1 || f.indexOf("..") !== -1)
@@ -735,14 +917,66 @@
     if (IMAGE_EXT[extOf(f)] !== true)
       warn(name + ": " + code(f) + " is not a .png, .jpg or .jpeg.");
     if (!libHasAny()) return;
-    if (r === null) warn(name + ": " + code(f) + " is not among the images you loaded.");
-    else if (r.how === "case")
-      warn(name + ": " + code(f) + " only matches " + code(r.path) + " if upper and lower case are " +
-           "ignored. The phone does not ignore them, so this image would be missing.");
-    else if (r.how === "name")
-      info(name + ": " + code(f) + " was found by file name only, at " + code(r.path) + ". On the " +
-           "phone the path has to be complete.");
+    if (isWaiting(a))
+      warn(name + " is still waiting for a new image. Until it gets one it points to " + code(f) +
+           ", and the phone would show that. Load an image called " + code(baseName(f)) +
+           ", choose another file, or remove the asset.");
+    else if (r === null) warn(name + ": " + code(f) + " is not among the images you loaded.");
+    /* found under a slightly different path: checkPaths() */
   }
+
+  /* Assets whose path is not a loaded sprite, while a sprite of the same name is loaded.
+     Usually the file leaves the folder out, and then the file is wrong. If it is the
+     sprite that has no folder, it was probably loaded without one, and the file is right. */
+  function wrongPaths() {
+    var found = { inFile: [], inLibrary: [] };         /* { asset, path }: path of the loaded sprite */
+    doc.assets.forEach(function (a) {
+      var r = resolve(a.file);
+      if (!r || r.how === "exact" || isWaiting(a)) return;
+      var loadedBare = r.path.indexOf("/") === -1 && a.file.indexOf("/") !== -1;
+      found[loadedBare ? "inLibrary" : "inFile"].push({ asset: a, path: r.path });
+    });
+    return found;
+  }
+
+  /* One message for all of them: they nearly always share one cause. */
+  function checkPaths(warn) {
+    var found = wrongPaths(), n = found.inFile.length, first = found.inFile[0];
+    if (n)
+      warn((n === 1 ? "The path of 1 asset does" : "The paths of " + n + " assets do") +
+           " not match the sprites you loaded, so the phone would not find " +
+           (n === 1 ? "it" : "them") + ". The file says " + code(first.asset.file) +
+           ", but the sprite is " + code(first.path) +
+           (n === 1 ? "" : n === 2 ? ", and 1 more like it" : ", and " + (n - 1) + " more like it") + "." +
+           '<br><button type="button" class="btn" data-fix-paths style="margin-top:.4rem">Correct ' +
+           (n === 1 ? "the path" : n + " paths") + "</button>");
+
+    n = found.inLibrary.length;
+    if (n) {
+      first = found.inLibrary[0].asset.file;
+      warn((n === 1 ? "1 sprite was" : n + " sprites were") + " loaded without a folder, but this file " +
+           "expects " + (n === 1 ? "it" : "them") + " in one: " + code(first) + ". Fill in the prefix, " +
+           "such as " + code(first.substring(0, first.lastIndexOf("/") + 1)) +
+           ", under <strong>Sprites</strong>.");
+    }
+  }
+
+  /* Loading a folder after the file has already added these sprites once more, under the
+     right path. Those extras go, as long as no animation uses them. */
+  function fixPaths() {
+    var used = {};
+    doc.animations.forEach(function (an) { an.steps.forEach(function (s) { used[s.asset] = true; }); });
+    wrongPaths().inFile.forEach(function (w) {
+      w.asset.file = w.path;
+      doc.assets = doc.assets.filter(function (a) {
+        return a === w.asset || a.file !== w.path || used[a.id] === true;
+      });
+    });
+    renderForm();
+  }
+  noticeBox.addEventListener("click", function (e) {
+    if (e.target.hasAttribute("data-fix-paths")) fixPaths();
+  });
 
   /* Each image is scaled to the sprite's height and pinned at its top-left
      corner, and the sprite is as wide as the first asset. Layers only line up
@@ -908,7 +1142,7 @@
 
   /* --------------------------------------------------------------- assets */
 
-  function thumbFor(file) {
+  function thumbFor(file, waiting) {
     var box = el("div", "so-thumb");
     var r = resolve(file);
     if (r) {
@@ -918,9 +1152,9 @@
       box.appendChild(img);
       if (r.how !== "exact") box.classList.add("approx");
       box.title = r.path;
-    } else if (libHasAny()) {
+    } else if (libHasAny() || waiting) {
       box.textContent = "?";
-      box.title = "Not among the loaded images";
+      box.title = waiting ? "Waiting for an image" : "Not among the loaded images";
     }
     return box;
   }
@@ -931,7 +1165,7 @@
     var layerIds = idsOf(doc.layers);
     doc.assets.forEach(function (a, i) {
       var row = el("div", "list-row so-asset-row");
-      var thumb = thumbFor(a.file);
+      var thumb = thumbFor(a.file, isWaiting(a));
       row.appendChild(thumb);
 
       var idIn = textInput(a.id, function (v) { a.id = v; refresh(); });
@@ -946,7 +1180,7 @@
 
       var fileIn = textInput(a.file, function (v) {
         a.file = v;
-        var fresh = thumbFor(v);
+        var fresh = thumbFor(v, isWaiting(a));
         row.replaceChild(fresh, thumb);
         thumb = fresh;
         refresh();
@@ -1243,7 +1477,8 @@
     spriteBox.innerHTML = "";
     imgEls = [];
     lastVis = [];
-    $("refused").hidden = sim.model !== null;
+    $("refused").hidden = sim.model !== null || isBlank();
+    $("blank").hidden = !isBlank();
     spriteBox.hidden = sim.model === null;
     if (!sim.model) return;
 
@@ -1463,8 +1698,8 @@
       noticeBox.appendChild(p);
     });
 
-    var model = errors ? null : normalize();
-    var key = errors ? "err" : JSON.stringify(model);
+    var model = errors || isBlank() ? null : normalize();
+    var key = isBlank() ? "blank" : errors ? "err" : JSON.stringify(model);
     if (key !== modelKey) {
       modelKey = key;
       restartSim(model);
@@ -1475,7 +1710,7 @@
       if (sum) sum.textContent = cycleText(doc.animations[i]);
     }
     $("savePath").textContent = "qml/game/assets/sprites/" + (saveAsEl.value.trim() || "…");
-    renderFixPaths();
+    renderWaiting();
     renderSnippet();
   }
 
@@ -1491,21 +1726,6 @@
       refresh();
     }, 60);
   }
-
-  /* --- "Use full paths": assets that matched a loaded image by name or case only */
-  function renderFixPaths() {
-    var n = doc.assets.filter(function (a) { var r = resolve(a.file); return r && r.how !== "exact"; }).length;
-    $("fixPathsRow").hidden = n === 0;
-    $("fixPathsNote").textContent = n + (n === 1 ? " asset matches" : " assets match") +
-      " a loaded image only by name or by case. This writes the loaded path into the file.";
-  }
-  $("fixPaths").addEventListener("click", function () {
-    doc.assets.forEach(function (a) {
-      var r = resolve(a.file);
-      if (r && r.how !== "exact") a.file = r.path;
-    });
-    renderForm();
-  });
 
   /* --- scene snippet */
   function defaultSpriteId(name) {
@@ -1538,51 +1758,27 @@
   });
 
   $("openJson").addEventListener("change", function () {
-    var path = this.value, f = library.jsonFiles[path];
+    var path = this.value, found = library.jsonFiles[path];
     this.value = "";
-    if (!f) return;
+    if (!found) return;
     var r = new FileReader();
     r.onload = function () { loadText(r.result, path); };
-    r.readAsText(f);
+    r.readAsText(found.file);
   });
 
-  /* Images added one by one. If a loaded folder holds exactly one image of that
-     name, its full path is used and the file is not stored twice; otherwise the
-     bare file name is the path, ready to be corrected. With makeAssets, each image
-     also becomes an asset on the last layer. */
-  function addPickedImages(files, makeAssets) {
-    var list = Array.prototype.slice.call(files).filter(function (f) { return IMAGE_EXT[extOf(f.name)] === true; });
-    list.sort(function (p, q) { return p.name < q.name ? -1 : p.name > q.name ? 1 : 0; });
-    if (!list.length) return;
-    if (makeAssets && !doc.layers.length) doc.layers.push({ id: "main", z: 0, _extra: {} });
-    var layerIds = idsOf(doc.layers);
-    list.forEach(function (f) {
-      var path = f.name;
-      var hits = Object.keys(library.byPath).filter(function (p) { return baseName(p) === f.name; });
-      if (hits.length === 1 && hits[0] !== f.name) path = hits[0];
-      else {
-        if (!library.byPath[f.name]) library.picked++;
-        libAdd(f.name, f);
-      }
-      if (makeAssets) {
-        var id = uniqueId(f.name.replace(/\.[^.]+$/, "").replace(/\s+/g, "_"), doc.assets);
-        doc.assets.push({ id: id, layer: layerIds[layerIds.length - 1], file: path, _extra: {} });
-      }
-    });
-    renderForm();
+  function imagesOnly(files) {
+    return Array.prototype.filter.call(files, function (f) { return IMAGE_EXT[extOf(f.name)] === true; });
   }
 
   $("imagesInput").addEventListener("change", function () {
-    addPickedImages(this.files, true);
+    var images = imagesOnly(this.files).map(function (f) { return { rest: f.name, file: f }; });
+    if (images.length) loadSprites(images, "");
     this.value = "";
   });
 
-  $("clearImages").addEventListener("click", function () {
-    libClear();
-    renderForm();
-  });
+  $("forgetSprites").addEventListener("click", forgetSprites);
 
-  /* Dropping: the first .json is opened; images join the preview library without
+  /* Dropping: the first .json is opened; images only join the library, without
      becoming assets, since the file dropped with them already names them. */
   var dz = $("dropZone");
   ["dragenter", "dragover"].forEach(function (ev) {
@@ -1594,8 +1790,11 @@
   dz.addEventListener("drop", function (e) {
     var files = Array.prototype.slice.call(e.dataTransfer.files);
     var json = files.filter(function (f) { return extOf(f.name) === "json"; })[0];
-    var images = files.filter(function (f) { return IMAGE_EXT[extOf(f.name)] === true; });
-    if (images.length) addPickedImages(images, false);
+    var images = imagesOnly(files);
+    if (images.length) {
+      images.forEach(function (f) { libAdd(f.name, f, groupFor("")); });
+      renderForm();
+    }
     if (json) {
       var r = new FileReader();
       r.onload = function () { loadText(r.result, json.name); };
@@ -1604,7 +1803,9 @@
   });
 
   $("resetBtn").addEventListener("click", function () {
-    if (!confirm("Start over with a fresh sprite object? Loaded images are kept.")) return;
+    if (!confirm("Start over with a fresh sprite object? Loaded sprites are forgotten too.")) return;
+    libClear();
+    relinkNote = null;
     doc = starterDoc();
     loadNotes = [];
     saveAsEl.value = "character.json";
