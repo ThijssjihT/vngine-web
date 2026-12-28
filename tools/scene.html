@@ -17,12 +17,16 @@
   right is the scene's branching: every label is a block, every jump and choice is an arrow, and
   anything unreachable or dead-ended is called out before you build the RPM.</p>
 
-  <div class="viewbar" role="tablist" aria-label="View">
-    <button type="button" class="viewtab sel" id="tabEdit" role="tab" aria-selected="true"
-            aria-controls="editView">Edit</button>
-    <button type="button" class="viewtab" id="tabRead" role="tab" aria-selected="false"
-            aria-controls="readView">Read</button>
-    <span class="viewbar-note" id="viewNote">The form, the branch map and the JSON.</span>
+  <!-- The look of the wiki tabs (site.css), but not tabs.js: switching here also has to
+       redraw the view, and a click on a line in Read switches too. See setView(). -->
+  <div class="tabs is-ready view-tabs">
+    <div class="tab-list" role="tablist" aria-label="View">
+      <button type="button" class="tab" id="tabEdit" role="tab" aria-selected="true"
+              aria-controls="editView">Edit</button>
+      <button type="button" class="tab" id="tabRead" role="tab" aria-selected="false"
+              aria-controls="readView" tabindex="-1">Read</button>
+    </div>
+    <p class="view-note" id="viewNote">The form, the branch map and the JSON.</p>
   </div>
 
   <div class="tool roomy" id="editView">
@@ -72,7 +76,7 @@
         <div class="cmdlist" id="cmdlist"></div>
         <p class="hint" id="listHint"></p>
         <div class="btn-row">
-          <span class="note">Add:</span>
+          <span class="note">Add at the end:</span>
           <span class="quickadd" id="quickAdd"></span>
         </div>
       </fieldset>
@@ -438,9 +442,9 @@
           function (v) { e._mode = v; redraw(); })));
         if (e._mode === "key") {
           box.appendChild(cell("text_key", input(e.text_key, function (v) { e.text_key = v; touch(); },
-            { spell: false, placeholder: "s0001_01" })));
+            { spell: false, placeholder: "s0001_01" }), "span"));
         } else {
-          box.appendChild(cell("text", area(e.text, function (v) { e.text = v; touch(); }, 2)));
+          box.appendChild(cell("text", area(e.text, function (v) { e.text = v; touch(); }, 3), "span"));
         }
         if (e._mode === "key") note(box, "The lookup is a stub in the current engine — it renders " +
           "the key in square brackets. Inline text is what plays today.");
@@ -474,7 +478,9 @@
 
     sprite: {
       title: "sprite", group: "stage", impl: true,
-      make: function () { return { cmd: "sprite", id: "", file: "", position: "center" }; },
+      /* position starts blank: on a sprite that is already on screen, a filled in
+         position would move it without the author asking for that */
+      make: function () { return { cmd: "sprite", id: "", file: "", position: "" }; },
       from: function (c) {
         /* blank means "no such key" here, so an empty text in the file shows as "" */
         function shown(v) { return v === "" ? "\"\"" : str(v); }
@@ -1185,10 +1191,80 @@
     cmds.splice(index, 0, entry);
     selected = index;
     redraw(index);
+    showAdded(index);
     return index;
   }
 
+  /* Bring a new command into view together with the one above it, so you can see
+     where it went, and put the caret in its first field. When the two do not fit
+     together, the new one wins because it is scrolled to last. */
+  function showAdded(i) {
+    if (i > 0) rowEls[i - 1].scrollIntoView({ block: "nearest" });
+    rowEls[i].scrollIntoView({ block: "nearest" });
+    var field = rowEls[i].querySelector(".cmd-body input, .cmd-body select, .cmd-body textarea") ||
+                rowEls[i].querySelector(".cmd-type");
+    field.focus({ preventScroll: true });
+  }
+
+  /* One button per command. Used by the row under the list and by the + menu. */
+  function commandButtons(host, onPick) {
+    CMD_ORDER.forEach(function (k) {
+      var spec = SPECS[k];
+      var b = elt("button", spec.impl ? "" : "planned", spec.title);
+      b.type = "button";
+      b.title = spec.impl ? "" : "Planned: the engine does not know this command yet and skips it.";
+      b.addEventListener("click", function () { onPick(k); });
+      host.appendChild(b);
+    });
+  }
+
+  /* --- the + menu ---------------------------------------------------------- */
+  /* It sits in the list itself, on the spot where the new command will go. */
+
+  var addMenu = null;        /* { box, button, index }, or null when closed */
+
+  function closeAddMenu() {
+    if (!addMenu) return;
+    addMenu.box.remove();
+    addMenu.button.setAttribute("aria-expanded", "false");
+    addMenu = null;
+  }
+
+  function toggleAddMenu(i, button) {
+    var wasOpenHere = addMenu !== null && addMenu.index === i;
+    closeAddMenu();
+    if (wasOpenHere) return;
+
+    selected = i;
+    markSelection();
+
+    var box = elt("div", "add-menu");
+    box.appendChild(elt("p", null, "Add below " + no(i)));
+    var buttons = elt("div", "quickadd");
+    commandButtons(buttons, function (k) { addCommand(k, i + 1); });
+    box.appendChild(buttons);
+    box.addEventListener("keydown", function (ev) {
+      if (ev.key !== "Escape") return;
+      closeAddMenu();
+      button.focus();
+    });
+
+    listBox.insertBefore(box, rowEls[i].nextSibling);
+    button.setAttribute("aria-expanded", "true");
+    addMenu = { box: box, button: button, index: i };
+
+    box.scrollIntoView({ block: "nearest" });
+    /* say comes first, so + and then Enter adds one */
+    buttons.firstChild.focus({ preventScroll: true });
+  }
+
+  /* a click anywhere else closes it */
+  document.addEventListener("click", function (ev) {
+    if (addMenu && !ev.target.closest(".add-menu, .add-below")) closeAddMenu();
+  });
+
   function renderCommands() {
+    closeAddMenu();
     listBox.innerHTML = "";
     rowEls = [];
 
@@ -1253,9 +1329,9 @@
         selected = i + 1;
         redraw(i + 1);
       }));
-      tools.appendChild(iconBtn("+", "Insert a say below", function () {
-        addCommand("say", i + 1);
-      }));
+      var addBtn = iconBtn("+", "Add a command below", function () { toggleAddMenu(i, addBtn); }, "add-below");
+      addBtn.setAttribute("aria-expanded", "false");
+      tools.appendChild(addBtn);
       tools.appendChild(iconBtn("×", "Delete", function () {
         cmds.splice(i, 1);
         if (selected >= cmds.length) selected = cmds.length - 1;
@@ -1269,15 +1345,12 @@
       row.appendChild(body);
 
       row.addEventListener("focusin", function () {
-        if (selected === i) return;
-        selected = i;
-        markSelection();
+        selectInPlace(i);
       });
       row.addEventListener("click", function (ev) {
-        if (ev.target === row || ev.target === head || ev.target === sum) {
-          selected = i;
-          markSelection();
-        }
+        /* the fields and buttons look after themselves, see focusin above */
+        if (ev.target.closest("button, input, select, textarea, a")) return;
+        selectInPlace(i);
       });
 
       listBox.appendChild(row);
@@ -1291,8 +1364,7 @@
   function markSelection() {
     rowEls.forEach(function (r, i) {
       r.classList.toggle("sel", i === selected);
-      var b = r.querySelector(".cmd-body");
-      if (b) b.classList.toggle("hidden", compact && i !== selected);
+      r.classList.toggle("collapsed", compact && i !== selected);
     });
     Array.prototype.forEach.call(mapBlocks.querySelectorAll(".blk"), function (b) {
       var from = parseInt(b.getAttribute("data-from"), 10);
@@ -1302,6 +1374,17 @@
     Array.prototype.forEach.call(readProse.querySelectorAll("[data-i]"), function (el) {
       el.classList.toggle("sel", parseInt(el.getAttribute("data-i"), 10) === selected);
     });
+  }
+
+  /* With collapse on, the command you leave closes and everything below it moves up.
+     Scroll along, so that the command you clicked stays under the pointer. */
+  function selectInPlace(i) {
+    if (selected === i) return;
+    var before = rowEls[i].getBoundingClientRect().top;
+    selected = i;
+    markSelection();
+    var moved = rowEls[i].getBoundingClientRect().top - before;
+    if (moved !== 0) window.scrollBy({ top: moved, behavior: "instant" });
   }
 
   function focusCommand(i) {
@@ -2637,10 +2720,11 @@
     var read = name === "read";
     editView.hidden = read;
     readView.hidden = !read;
-    tabEdit.classList.toggle("sel", !read);
-    tabRead.classList.toggle("sel", read);
     tabEdit.setAttribute("aria-selected", read ? "false" : "true");
     tabRead.setAttribute("aria-selected", read ? "true" : "false");
+    /* only the open tab is in the Tab-key order; the arrow keys reach the other */
+    tabEdit.tabIndex = read ? -1 : 0;
+    tabRead.tabIndex = read ? 0 : -1;
     viewNote.textContent = read ? VIEW_NOTE.read : VIEW_NOTE.edit;
     /* drawArcs measures laid-out elements, and a hidden map measures zero, so
        the way back to Edit has to draw the arcs again */
@@ -3052,17 +3136,7 @@
 
   /* --------------------------------------------------------------- wiring */
 
-  var quick = document.getElementById("quickAdd");
-  CMD_ORDER.forEach(function (k) {
-    var spec = SPECS[k];
-    var b = elt("button", spec.impl ? "" : "planned", spec.title);
-    b.type = "button";
-    b.title = spec.impl ? "" : "Planned: the engine does not know this command yet and skips it.";
-    b.addEventListener("click", function () {
-      addCommand(k, selected >= 0 ? selected + 1 : cmds.length);
-    });
-    quick.appendChild(b);
-  });
+  commandButtons(document.getElementById("quickAdd"), function (k) { addCommand(k, cmds.length); });
 
   var tpl = document.getElementById("templates");
   [["Condition, two ways", tplIfElse],
@@ -3085,6 +3159,12 @@
 
   tabEdit.addEventListener("click", function () { setView("edit"); });
   tabRead.addEventListener("click", function () { setView("read"); });
+  tabEdit.addEventListener("keydown", function (ev) {
+    if (ev.key === "ArrowRight") { setView("read"); tabRead.focus(); }
+  });
+  tabRead.addEventListener("keydown", function (ev) {
+    if (ev.key === "ArrowLeft") { setView("edit"); tabEdit.focus(); }
+  });
   readTech.addEventListener("change", function () { render(); });
 
   T.wireLoaders({
