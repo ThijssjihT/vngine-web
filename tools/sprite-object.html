@@ -1132,10 +1132,12 @@
       row.appendChild(cell("z", numberInput(l.z, "", function (v) { l.z = v; refresh(); })));
       var n = doc.assets.filter(function (a) { return a.layer === l.id; }).length;
       row.appendChild(cell("assets", el("div", "so-count", String(n))));
-      row.appendChild(toolButton("&times;", "Remove layer", function () {
+      var tools = el("div", "cmd-tools so-rowtools");
+      tools.appendChild(T.iconButton("trash", "Remove layer", function () {
         doc.layers.splice(i, 1);
         renderForm();
-      }, "rm"));
+      }, "danger"));
+      row.appendChild(tools);
       layerList.appendChild(row);
     });
   }
@@ -1189,10 +1191,10 @@
       fileIn.placeholder = "folder/image.png";
       row.appendChild(cell("file, in assets/sprites/", fileIn, "so-a-file"));
 
-      var tools = el("div", "so-rowtools");
-      tools.appendChild(toolButton("&uarr;", "Move up", function () { if (move(doc.assets, i, -1)) renderForm(); }));
-      tools.appendChild(toolButton("&darr;", "Move down", function () { if (move(doc.assets, i, 1)) renderForm(); }));
-      tools.appendChild(toolButton("&times;", "Remove asset", function () {
+      var tools = el("div", "cmd-tools so-rowtools");
+      tools.appendChild(T.iconButton("up", "Move up", function () { if (move(doc.assets, i, -1)) renderForm(); }));
+      tools.appendChild(T.iconButton("down", "Move down", function () { if (move(doc.assets, i, 1)) renderForm(); }));
+      tools.appendChild(T.iconButton("trash", "Remove asset", function () {
         doc.assets.splice(i, 1);
         renderForm();
       }, "danger"));
@@ -1254,16 +1256,16 @@
       });
       head.appendChild(cell("type", typeSel));
 
-      var tools = el("div", "so-rowtools");
-      tools.appendChild(toolButton("&uarr;", "Move animation up", function () { if (move(doc.animations, i, -1)) renderForm(); }));
-      tools.appendChild(toolButton("&darr;", "Move animation down", function () { if (move(doc.animations, i, 1)) renderForm(); }));
-      tools.appendChild(toolButton("&#x29C9;", "Duplicate animation", function () {
+      var tools = el("div", "cmd-tools so-rowtools");
+      tools.appendChild(T.iconButton("up", "Move animation up", function () { if (move(doc.animations, i, -1)) renderForm(); }));
+      tools.appendChild(T.iconButton("down", "Move animation down", function () { if (move(doc.animations, i, 1)) renderForm(); }));
+      tools.appendChild(T.iconButton("duplicate", "Duplicate animation", function () {
         var copy = JSON.parse(JSON.stringify(an));
         if (isStr(copy.id)) copy.id = uniqueId(copy.id, doc.animations);
         doc.animations.splice(i + 1, 0, copy);
         renderForm();
       }));
-      tools.appendChild(toolButton("&times;", "Remove animation", function () {
+      tools.appendChild(T.iconButton("trash", "Remove animation", function () {
         doc.animations.splice(i, 1);
         renderForm();
       }, "danger"));
@@ -1289,14 +1291,14 @@
         row.appendChild(cell("± variation ms",
           numberInput(s.variation, "0", function (v) { s.variation = v; refresh(); })));
 
-        var st = el("div", "so-rowtools");
-        st.appendChild(toolButton("&uarr;", "Move step up", function () { if (move(an.steps, j, -1)) renderForm(); }));
-        st.appendChild(toolButton("&darr;", "Move step down", function () { if (move(an.steps, j, 1)) renderForm(); }));
-        st.appendChild(toolButton("&#x29C9;", "Duplicate step", function () {
+        var st = el("div", "cmd-tools so-rowtools");
+        st.appendChild(T.iconButton("up", "Move step up", function () { if (move(an.steps, j, -1)) renderForm(); }));
+        st.appendChild(T.iconButton("down", "Move step down", function () { if (move(an.steps, j, 1)) renderForm(); }));
+        st.appendChild(T.iconButton("duplicate", "Duplicate step", function () {
           an.steps.splice(j + 1, 0, JSON.parse(JSON.stringify(s)));
           renderForm();
         }));
-        st.appendChild(toolButton("&times;", "Remove step", function () {
+        st.appendChild(T.iconButton("trash", "Remove step", function () {
           an.steps.splice(j, 1);
           renderForm();
         }, "danger"));

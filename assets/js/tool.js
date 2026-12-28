@@ -245,7 +245,34 @@ window.VNTool = (function () {
            "default for that category instead. " + fix;
   }
 
+  /* --- icon buttons ------------------------------------------------- */
+  /* The small buttons on a command, option, asset or step. They go inside an element
+     with class "cmd-tools", see tool.css.
+     Line icons on a 24 by 24 grid, drawn for these tools. Not Silica's own: those are
+     Jolla's, and a browser cannot reach image://theme anyway. */
+  var ICONS = {
+    up:        "M12 20V5M6 11l6-6 6 6",
+    down:      "M12 4v15M6 13l6 6 6-6",
+    duplicate: "M9 9h11v11H9zM15 9V4H4v11h5",
+    add:       "M12 4v16M4 12h16",
+    trash:     "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"
+  };
+
+  function iconButton(icon, title, onclick, cls) {
+    /* up and down are half as wide, so the pair takes the room of one button */
+    var half = icon === "up" || icon === "down" ? "half " : "";
+    var b = document.createElement("button");
+    b.className = half + (cls || "");
+    b.innerHTML = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"" + ICONS[icon] + "\"/></svg>";
+    b.type = "button";
+    b.title = title;
+    b.setAttribute("aria-label", title);
+    b.addEventListener("click", onclick);
+    return b;
+  }
+
   return {
+    iconButton: iconButton,
     styleIdProblem: styleIdProblem, escHtml: escHtml,
     isPlainObject: isPlainObject, clone: clone, mergeStyle: mergeStyle, diff: diff,
     get: get, set: set, bindForm: bindForm, syncMirrors: syncMirrors,
